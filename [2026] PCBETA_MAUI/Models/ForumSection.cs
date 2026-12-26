@@ -32,7 +32,7 @@ public partial class ForumCategory : ObservableObject
 /// 论坛板块（具体的讨论版块，例如：Windows 11论坛、Windows 10论坛等）
 /// ThreadCount �?PostCount �?string 类型以保�?�?等格式化显示
 /// TodayNewPosts 存储今日新帖�?/// </summary>
-public class ForumSection
+public partial class ForumSection : ObservableObject
 {
     [JsonPropertyName("id")]
     public string? Id { get; set; }
@@ -56,7 +56,8 @@ public class ForumSection
     public string? LogoUrl { get; set; }
 
     [JsonIgnore]
-    public ImageSource? LogoSource { get; set; }
+    [ObservableProperty]
+    private ImageSource? logoSource;
 
     [JsonPropertyName("todayNewPosts")]
     public string? TodayNewPosts { get; set; }
@@ -70,6 +71,7 @@ public class ThreadInfo
     public string Url { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
+    public string AuthorId { get; set; } = string.Empty;
     public DateTime PostTime { get; set; }
     public int Replies { get; set; }
     public int Views { get; set; }
@@ -109,6 +111,13 @@ public class ThreadInfo
     /// 新增：回帖奖励信息（例如："还剩564PB币"），为空字符串表示无回帖奖励
     /// </summary>
     public string Replycredit { get; set; } = string.Empty;
+
+    public bool IsPhotoLayout { get; set; }
+
+    public string CoverImageUrl { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public ImageSource? CoverImageSource { get; set; }
 }
 
 public class SearchThreadInfo
@@ -117,6 +126,7 @@ public class SearchThreadInfo
     public string Url { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
+    public string AuthorId { get; set; } = string.Empty;
     public string ForumName { get; set; } = string.Empty;
     public string PreviewContent { get; set; } = string.Empty;
     public DateTime PostTime { get; set; }
@@ -154,7 +164,9 @@ public enum ContentElementType
     /// <summary>换行 - 仅在 TableCell 内有效，用于分隔单元格内的内�?/summary>
     LineBreak,
     /// <summary>分隔�?/summary>
-    Separator
+    Separator,
+    /// <summary>内容被锁定时显示的提示面板</summary>
+    Locked
 }
 
 /// <summary>
@@ -179,6 +191,9 @@ public class ContentElement
     /// <summary>文件大小（适用�?Attachment�?/summary>
     public string? FileSize { get; set; }
 
+    /// <summary>附件描述（适用�?Attachment�?/summary>
+    public string? Description { get; set; }
+
     /// <summary>上传时间（适用�?Attachment�? 格式�?"2026-3-18 15:21"</summary>
     public string? UploadTime { get; set; }
 
@@ -197,6 +212,9 @@ public class ContentElement
     /// <summary>图片高度（适用�?Image�?/summary>
     public int ImageHeight { get; set; }
 
+    /// <summary>是否为 data URI Base64 图片</summary>
+    public bool IsBase64Image { get; set; }
+
     /// <summary>表情 ID（适用�?Emoji�?/summary>
     public string? EmojiId { get; set; }
 
@@ -208,6 +226,9 @@ public class ContentElement
 
     /// <summary>属性字典（用于存储其他自定义属性）</summary>
     public Dictionary<string, string>? Attributes { get; set; }
+
+    /// <summary>表格单元格跨越的列数，默认为 1</summary>
+    public int ColumnSpan { get; set; } = 1;
 
     /// <summary>是否为横向排列（用于标记来自 ignore_js_op 标签内的元素�?/summary>
     public bool IsHorizontal { get; set; } = false;
@@ -247,11 +268,13 @@ public class PollInfo
     public List<PollOption> Options { get; set; } = new();
 }
 
-public class PollOption
+public partial class PollOption : ObservableObject
 {
     public string Id { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
     public string? ImageUrl { get; set; }
+    [ObservableProperty]
+    private ImageSource? imageSource;
     public int VoteCount { get; set; }
     public double Percentage { get; set; }
     public bool IsSelected { get; set; }
@@ -264,6 +287,14 @@ public class ThreadContent
     public string Id { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
+    public string AuthorId { get; set; } = string.Empty;
+    public string AuthorAvatarUrl { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public ImageSource? AuthorAvatarSource { get; set; }
+
+    public string UserLevel { get; set; } = string.Empty;
+    public bool IsAuthorOnline { get; set; }
     public string PostTime { get; set; } = string.Empty;
     public string OtherIfm { get; set; } = string.Empty;
 
@@ -329,6 +360,11 @@ public class ThreadContent
     public bool CanEditOp { get; set; } = false;
 
     /// <summary>
+    /// 是否可以回复楼主发帖（根据帖子操作区中的 fastre 按钮确定）
+    /// </summary>
+    public bool CanReplyThread { get; set; } = false;
+
+    /// <summary>
     /// ✅ 新增：编辑楼主发帖的URL（如果为null，则无法编辑）
     /// </summary>
     public string? EditOpUrl { get; set; }
@@ -337,6 +373,9 @@ public class ThreadContent
     /// 楼主发帖的回帖奖励内容，为空时表示没有回帖奖励。
     /// </summary>
     public string ReplyRewardText { get; set; } = string.Empty;
+    public bool HasReward { get; set; }
+    public string RewardAmount { get; set; } = string.Empty;
+    public bool IsRewardResolved { get; set; }
 
     /// <summary>
     /// ✅ 新增：论坛版块ID（从快速回复区域的高级模式链接中提取）
@@ -345,26 +384,61 @@ public class ThreadContent
     public string? ForumId { get; set; }
 
     /// <summary>
-    /// ��������ǰҳ�루��ҳ���ܣ�
-    /// Ĭ��Ϊ 1����ʾ��һҳ
+    /// 当前页面的页码
     /// </summary>
     public int CurrentPage { get; set; } = 1;
 
     /// <summary>
-    /// ��������ҳ������ҳ���ܣ�
-    /// Ĭ��Ϊ 1����ʾֻ��һҳ
+    /// 总页数
     /// </summary>
     public int TotalPages { get; set; } = 1;
 
     public PollInfo? Poll { get; set; }
+    public DebateInfo? Debate { get; set; }
 }
 
 /// <summary>
 /// �?新增：回帖信息模�?- 表示用户对帖子的回复
 /// 与ThreadContent结构相同，但增加了用户左侧栏和楼层号信息
 /// </summary>
-public class ReplyInfo
+public partial class ReplyInfo : ObservableObject
 {
+    [ObservableProperty]
+    private string debateStand = string.Empty;
+
+    [ObservableProperty]
+    private int? debateStandValue;
+
+    [ObservableProperty]
+    private int debateSupportCount;
+
+    [ObservableProperty]
+    private bool hasDebateSupport;
+
+    private bool _canSupportDebateButton;
+    public bool CanSupportDebateButton
+    {
+        get => _canSupportDebateButton;
+        set
+        {
+            if (SetProperty(ref _canSupportDebateButton, value))
+                OnPropertyChanged(nameof(CanSupportDebateReply));
+        }
+    }
+
+    [ObservableProperty]
+    private bool isSubmittingDebateSupport;
+
+    [ObservableProperty]
+    private bool hasSupportedDebateReply;
+
+    public bool CanSupportDebateReply => CanSupportDebateButton && !IsSubmittingDebateSupport && !HasSupportedDebateReply;
+
+    partial void OnIsSubmittingDebateSupportChanged(bool value) => OnPropertyChanged(nameof(CanSupportDebateReply));
+
+    partial void OnHasSupportedDebateReplyChanged(bool value) => OnPropertyChanged(nameof(CanSupportDebateReply));
+
+    public bool IsBlocked { get; set; }
     /// <summary>回帖的唯一ID（对应HTML中的post_ID�?/summary>
     public string Id { get; set; } = string.Empty;
 
@@ -377,6 +451,8 @@ public class ReplyInfo
     /// <summary>回帖者用户ID（UID�?/summary>
     public string UserId { get; set; } = string.Empty;
 
+    public bool IsOnline { get; set; }
+
     /// <summary>回帖者头像URL</summary>
     public string? AvatarUrl { get; set; }
 
@@ -387,11 +463,12 @@ public class ReplyInfo
     public string? ProfileUrl { get; set; }
 
     /// <summary>回帖时间戳（格式�?2015-8-30 19:32"�?/summary>
-    public string PostTime { get; set; } = string.Empty;
+    public DateTime PostTime { get; set; } = DateTime.MinValue;
 
-    /// <summary>回帖者IP属地（例如："北京"�?/summary>
+    /// <summary>回帖者IP属地（例如："北京"?/summary>
     public string? IPLocation { get; set; }
 
+    public string UserLevel { get; set; } = string.Empty;
     /// <summary>
     /// 当前楼层的回帖奖励内容，为空时表示没有回帖奖励。
     /// </summary>
@@ -419,18 +496,18 @@ public class ReplyInfo
     public bool HasRatings => RatingSummary != null && RatingSummary.RatingDetails?.Count > 0;
 
     /// <summary>是否可点评（根据XML确定�?/summary>
-    public bool CanComment { get; set; } = true;
+    public bool CanComment { get; set; } = false;
 
     /// <summary>是否可评分（根据XML确定�?/summary>
     public bool CanRate { get; set; } = true;
 
     /// <summary>是否可回复（根据XML确定�?/summary>
-    public bool CanReply { get; set; } = true;
+    public bool CanReply { get; set; } = false;
 
-    /// <summary>������ΨһID���������֣���Ӧpost ID���磺post_57924204��</summary>
+    /// <summary>回帖的唯一ID（对应HTML中的post_ID）</summary>
     public string ReplyId { get; set; } = string.Empty;
 
-    /// <summary>�������ֱ��URL�����Ϊnull���޷����֣�</summary>
+    /// <summary>评分链接</summary>
     public string? RatingUrl { get; set; }
 
     /// <summary>是否可编辑（根据XML确定）</summary>

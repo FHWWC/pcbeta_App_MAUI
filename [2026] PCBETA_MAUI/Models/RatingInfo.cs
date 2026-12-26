@@ -15,6 +15,11 @@ public class RatingInfo
     public string Username { get; set; } = string.Empty;
 
     /// <summary>
+    /// 评分者用户 ID
+    /// </summary>
+    public string UserId { get; set; } = string.Empty;
+
+    /// <summary>
     /// 评分者头像URL
     /// </summary>
     public string AvatarUrl { get; set; } = string.Empty;
@@ -31,6 +36,11 @@ public class RatingInfo
     /// 评分完整信息（从tooltip中提取，包含详细说明，如"优秀文章/资源/回复 PB币 + 1"）
     /// </summary>
     public string RatingFullInfo { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 评分时间
+    /// </summary>
+    public string RatingTime { get; set; } = string.Empty;
 
     /// <summary>
     /// 评分者个人空间链接
@@ -58,4 +68,9 @@ public class RatingSummary
     /// 所有评分的详细列表（通常显示前面几个）
     /// </summary>
     public List<RatingInfo> RatingDetails { get; set; } = new();
+
+    /// <summary>
+    /// 全部评分页面底部的积分汇总文本
+    /// </summary>
+    public string SummaryText { get; set; } = string.Empty;
 }

@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls;
 
 namespace PCBetaMAUI.Models;
 
@@ -14,12 +16,17 @@ public class UploadedFileInfo : INotifyPropertyChanged
     private string _localPath = string.Empty;
     private string _remoteUrl = string.Empty;
     private string _attachmentId = string.Empty;
+    private string _fileTypeIconUrl = string.Empty;
     private bool _isUploading;
     private string _statusText = string.Empty;
     private Color _statusColor = Colors.Orange;
     private string _description = string.Empty;
     private string _readPerm = "0";
     private string _price = "0";
+    private PermissionOption? _selectedPermission;
+    private bool _isExistingAttachment;
+    private ImageSource? _thumbnailSource;
+    private bool _hasThumbnail;
 
     /// <summary>
     /// 文件名
@@ -67,6 +74,40 @@ public class UploadedFileInfo : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// 服务器返回的附件类型 Logo 地址
+    /// </summary>
+    public string FileTypeIconUrl
+    {
+        get => _fileTypeIconUrl;
+        set => SetProperty(ref _fileTypeIconUrl, value);
+    }
+
+    /// <summary>
+    /// 是否为进入编辑页面前已经存在的附件
+    /// </summary>
+    public bool IsExistingAttachment
+    {
+        get => _isExistingAttachment;
+        set => SetProperty(ref _isExistingAttachment, value);
+    }
+
+    public ImageSource? ThumbnailSource
+    {
+        get => _thumbnailSource;
+        set
+        {
+            SetProperty(ref _thumbnailSource, value);
+            HasThumbnail = value != null;
+        }
+    }
+
+    public bool HasThumbnail
+    {
+        get => _hasThumbnail;
+        private set => SetProperty(ref _hasThumbnail, value);
+    }
+
+    /// <summary>
     /// 是否正在上传
     /// </summary>
     public bool IsUploading
@@ -108,7 +149,30 @@ public class UploadedFileInfo : INotifyPropertyChanged
     public string ReadPerm
     {
         get => _readPerm;
-        set => SetProperty(ref _readPerm, value);
+        set
+        {
+            if (_readPerm == value)
+                return;
+
+            _readPerm = value;
+            _selectedPermission = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReadPerm)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPermission)));
+        }
+    }
+
+    public PermissionOption? SelectedPermission
+    {
+        get => _selectedPermission ??= AttachmentPermissionLevel.PermissionOptions.FirstOrDefault(option => option.Value == ReadPerm)
+            ?? AttachmentPermissionLevel.PermissionOptions.FirstOrDefault();
+        set
+        {
+            if (value != null)
+            {
+                _selectedPermission = value;
+                ReadPerm = value.Value;
+            }
+        }
     }
 
     /// <summary>

@@ -80,6 +80,15 @@ public class UserProfileInfo
     [JsonPropertyName("userGroup")]
     public string UserGroup { get; set; } = string.Empty;
 
+    [JsonIgnore]
+    public ObservableCollection<UserGroupInfo> ManagementGroups { get; set; } = new();
+
+    [JsonIgnore]
+    public ObservableCollection<UserGroupInfo> UserGroups { get; set; } = new();
+
+    [JsonIgnore]
+    public ObservableCollection<string> ExtendedUserGroups { get; set; } = new();
+
     [JsonPropertyName("registerTime")]
     public string RegisterTime { get; set; } = string.Empty;
 
@@ -97,6 +106,19 @@ public class UserProfileInfo
 
     [JsonPropertyName("timezone")]
     public string Timezone { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// 用户资料中的管理组或用户组信息
+/// </summary>
+public class UserGroupInfo
+{
+    public string Name { get; set; } = string.Empty;
+
+    public string LogoUrl { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public ImageSource? LogoSource { get; set; }
 }
 
 /// <summary>

@@ -20,6 +20,8 @@ public class CommentInfo
     /// </summary>
     public string Username { get; set; } = string.Empty;
 
+    public string UserId { get; set; } = string.Empty;
+
     /// <summary>
     /// 评论者头像URL
     /// </summary>
