@@ -32,6 +32,14 @@ public class NavigationService : INavigationService
     {
         try
         {
+            // 使用 Shell 的对象参数重载，避免将版块名称拼接到 URL 查询字符串时丢失或重复解码。
+            if (pageName.Equals("postnewthread", StringComparison.OrdinalIgnoreCase) && parameters != null)
+            {
+                Debug.WriteLine($"🔗 导航到发新帖页面，BoardName: {parameters.GetValueOrDefault("boardName")}");
+                await Shell.Current.GoToAsync(pageName, parameters);
+                return;
+            }
+
             var navigationParameter = parameters != null ? BuildQueryString(parameters) : "";
 
             // 构建路由 - 对于特定页面使用相对路由
@@ -44,7 +52,10 @@ public class NavigationService : INavigationService
                 || pageName.Equals("login", StringComparison.OrdinalIgnoreCase)
                 || pageName.Equals("postnewthread", StringComparison.OrdinalIgnoreCase)
                 || pageName.Equals("search", StringComparison.OrdinalIgnoreCase)
-                || pageName.Equals("myprofile", StringComparison.OrdinalIgnoreCase))
+                 || pageName.Equals("myprofile", StringComparison.OrdinalIgnoreCase)
+                 || pageName.Equals("userpost", StringComparison.OrdinalIgnoreCase)
+                 || pageName.Equals("userblocksettings", StringComparison.OrdinalIgnoreCase)
+                 || pageName.Equals("userviewhistory", StringComparison.OrdinalIgnoreCase))
             {
                 // 使用相对导航
                 route = string.IsNullOrEmpty(navigationParameter)

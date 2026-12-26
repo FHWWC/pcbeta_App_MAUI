@@ -1,5 +1,6 @@
 using PCBetaMAUI.Models;
 using System.Diagnostics;
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace PCBetaMAUI.Services;
@@ -233,17 +234,14 @@ public partial class XmlParsingService
     {
         try
         {
+            ExtractGroupInfo(htmlContent, profile);
+
             // Find the activity section
             var activityMatch = Regex.Match(  htmlContent, @"<ul[^>]*id=""pbbs""[^>]*>([\s\S]*?)</ul>",   RegexOptions.IgnoreCase);
 
             if (activityMatch.Success)
             {
                 var activityContent = activityMatch.Groups[1].Value;
-
-                // Extract user group
-                var groupMatch = Regex.Match(htmlContent,@"用户组[\s\S]*?<a[^>]*>[\s\S]*?>([^<]+)</",RegexOptions.IgnoreCase);
-                if (groupMatch.Success)
-                    profile.UserGroup = groupMatch.Groups[1].Value.Trim();
 
                 // Extract register time
                 var regMatch = Regex.Match(activityContent, @"<li><em>注册时间</em>([^<]+)</li>", RegexOptions.IgnoreCase);
@@ -282,5 +280,81 @@ public partial class XmlParsingService
         {
             Debug.WriteLine($"⚠️ Error extracting activity info: {ex.Message}");
         }
+    }
+
+    private void ExtractGroupInfo(string htmlContent, UserProfileInfo profile)
+    {
+        try
+        {
+            var groupMatches = Regex.Matches(
+                htmlContent,
+                @"<li\b[^>]*>\s*<em\b[^>]*>\s*(?<type>管理组|用户组|扩展用户组)(?:\s|&nbsp;|&#160;)*</em>(?<content>[\s\S]*?)</li>",
+                RegexOptions.IgnoreCase);
+
+            foreach (Match groupMatch in groupMatches)
+            {
+                var content = groupMatch.Groups["content"].Value;
+                var nameMatch = Regex.Match(content, @"<font\b[^>]*>\s*(?<name>[\s\S]*?)\s*</font>", RegexOptions.IgnoreCase);
+                if (!nameMatch.Success)
+                {
+                    var anchorMatch = Regex.Match(content, @"<a\b[^>]*>(?<anchor>[\s\S]*?)</a>", RegexOptions.IgnoreCase);
+                    if (anchorMatch.Success)
+                    {
+                        var plainText = Regex.Replace(anchorMatch.Groups["anchor"].Value, @"<[^>]+>", string.Empty);
+                        nameMatch = Regex.Match(WebUtility.HtmlDecode(plainText), @"(?<name>\S[\s\S]*?)\s*$");
+                    }
+                }
+
+                if (!nameMatch.Success)
+                    continue;
+
+                var name = WebUtility.HtmlDecode(Regex.Replace(nameMatch.Groups["name"].Value, @"<[^>]+>", string.Empty)).Trim();
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                var groupType = groupMatch.Groups["type"].Value;
+                if (string.Equals(groupType, "扩展用户组", StringComparison.OrdinalIgnoreCase))
+                {
+                    profile.ExtendedUserGroups.Add(name);
+                    Debug.WriteLine($"✅ {groupType}: {name}");
+                    continue;
+                }
+
+                var logoMatch = Regex.Match(content, @"<img\b[^>]*?src\s*=\s*[""'](?<url>[^""']+)[""'][^>]*>", RegexOptions.IgnoreCase);
+                var logoUrl = logoMatch.Success ? NormalizeProfileImageUrl(WebUtility.HtmlDecode(logoMatch.Groups["url"].Value.Trim())) : string.Empty;
+                var groupInfo = new UserGroupInfo { Name = name, LogoUrl = logoUrl };
+
+                if (string.Equals(groupType, "管理组", StringComparison.OrdinalIgnoreCase))
+                {
+                    profile.ManagementGroups.Add(groupInfo);
+                }
+                else
+                {
+                    profile.UserGroups.Add(groupInfo);
+                    if (string.IsNullOrEmpty(profile.UserGroup))
+                        profile.UserGroup = name;
+                }
+
+                Debug.WriteLine($"✅ {groupMatch.Groups["type"].Value}: {name}, Logo: {logoUrl}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"⚠️ Error extracting group info: {ex.Message}");
+        }
+    }
+
+    private static string NormalizeProfileImageUrl(string imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl))
+            return imageUrl;
+
+        if (Uri.TryCreate(imageUrl, UriKind.Absolute, out var absoluteUri) &&
+            (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps))
+        {
+            return absoluteUri.ToString();
+        }
+
+        return new Uri(new Uri(ApiService.BaseUrl), imageUrl.StartsWith('/') ? imageUrl : $"/{imageUrl}").ToString();
     }
 }

@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text;
+using System.Text.RegularExpressions;
+using PCBetaMAUI.Models;
 
 namespace PCBetaMAUI.Services;
 
@@ -15,6 +18,60 @@ public partial class ApiService
     /// Stores the last retrieved page content for login status checking
     /// </summary>
     public string LastPageContent { get; private set; } = string.Empty;
+
+    public bool LastPageHasPrevious => HasPaginationLink(LastPageContent, "上一页");
+
+    public bool LastPageHasNext => HasPaginationLink(LastPageContent, "下一页");
+
+    private static bool HasPaginationLink(string? content, string linkText)
+    {
+        return !string.IsNullOrWhiteSpace(content) &&
+            Regex.IsMatch(
+                content,
+                $@"<a\b[^>]*>\s*{Regex.Escape(linkText)}\s*</a>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    }
+
+    public async Task<(bool IsSuccess, string Message)> SupportDebateReplyAsync(string threadId, string postId)
+    {
+        if (string.IsNullOrWhiteSpace(threadId) || string.IsNullOrWhiteSpace(postId))
+            return (false, "辩论支持参数无效");
+
+        var pid = postId.StartsWith("post_", StringComparison.OrdinalIgnoreCase)
+            ? postId[5..]
+            : postId;
+        if (!Regex.IsMatch(pid, @"^\d+$"))
+            return (false, "辩论支持的回帖 ID 无效");
+
+        try
+        {
+            var targetId = $"voterdebate_{pid}_menu_content";
+            var url = $"{BaseUrl}/forum.php?mod=misc&action=debatevote&tid={Uri.EscapeDataString(threadId)}&pid={Uri.EscapeDataString(pid)}&ajaxmenu=1&inajax=1&ajaxtarget={Uri.EscapeDataString(targetId)}";
+            var response = await HttpClientManager.Instance.GetAsync(url);
+            var responseContent = await response.Content.ReadAsStringAsync();
+            LastPageContent = responseContent;
+
+            var cdataMatch = Regex.Match(responseContent, @"<!\[CDATA\[(?<message>.*?)\]\]>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            var messageHtml = cdataMatch.Success ? cdataMatch.Groups["message"].Value : responseContent;
+            var message = Regex.Replace(messageHtml, @"<script\b.*?</script>", string.Empty, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            message = System.Net.WebUtility.HtmlDecode(Regex.Replace(message, @"<[^>]+>", " "));
+            message = Regex.Replace(message, @"\s+", " ").Trim();
+
+            var isSuccess = response.IsSuccessStatusCode && message.Contains("投票成功", StringComparison.Ordinal);
+            if (string.IsNullOrWhiteSpace(message))
+                message = response.IsSuccessStatusCode ? "支持请求已完成" : $"支持请求失败（HTTP {(int)response.StatusCode}）";
+
+            Debug.WriteLine($"回帖辩论支持返回: tid={threadId}, pid={pid}, success={isSuccess}, message={message}");
+            return (isSuccess, message);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"SupportDebateReplyAsync error: {ex.Message}");
+            return (false, $"支持请求失败：{ex.Message}");
+        }
+    }
+
+    public List<Models.ForumSection> LastSubForums { get; private set; } = new();
 
     /// <summary>
     /// 判断响应是否为站点访问校验页，而不是正常业务页面。
@@ -78,6 +135,183 @@ public partial class ApiService
         }
     }
 
+    public async Task<(bool IsSuccess, string Message)> VoteDebateAsync(string threadId, int stand)
+    {
+        if (string.IsNullOrWhiteSpace(threadId) || stand is not (1 or 2))
+            return (false, "辩论投票参数无效");
+
+        try
+        {
+            var buttonId = stand == 1 ? "affirmbutton_menu_content" : "negabutton_menu_content";
+            var url = $"{BaseUrl}/forum.php?mod=misc&action=debatevote&tid={Uri.EscapeDataString(threadId)}&stand={stand}&ajaxmenu=1&inajax=1&ajaxtarget={buttonId}";
+            var response = await HttpClientManager.Instance.GetAsync(url);
+            var responseContent = await response.Content.ReadAsStringAsync();
+            LastPageContent = responseContent;
+
+            var cdataMatch = Regex.Match(responseContent, @"<!\[CDATA\[(?<message>.*?)\]\]>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            var messageHtml = cdataMatch.Success ? cdataMatch.Groups["message"].Value : responseContent;
+            var message = Regex.Replace(messageHtml, @"<script\b.*?</script>", string.Empty, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            message = System.Net.WebUtility.HtmlDecode(Regex.Replace(message, @"<[^>]+>", " "));
+            message = Regex.Replace(message, @"\s+", " ").Trim();
+
+            if (string.IsNullOrWhiteSpace(message))
+                message = response.IsSuccessStatusCode ? "投票请求已完成" : $"投票请求失败（HTTP {(int)response.StatusCode}）";
+
+            var isSuccess = response.IsSuccessStatusCode && message.Contains("投票成功", StringComparison.Ordinal);
+            Debug.WriteLine($"辩论投票返回: stand={stand}, success={isSuccess}, message={message}");
+            return (isSuccess, message);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"VoteDebateAsync error: {ex.Message}");
+            return (false, $"辩论投票请求失败：{ex.Message}");
+        }
+    }
+
+    public async Task<(bool IsSuccess, string? Aid, string? SmallImageUrl, string? BigImageUrl, string? ErrorMessage)> UploadPollOptionImageAsync(
+        string filePath,
+        string uid,
+        string hash,
+        string forumId,
+        string? existingAid = null)
+    {
+        try
+        {
+            if (!File.Exists(filePath))
+            {
+                return (false, null, null, null, "投票图片文件不存在");
+            }
+
+            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(hash) || string.IsNullOrWhiteSpace(forumId))
+            {
+                return (false, null, null, null, "缺少投票图片上传所需的认证或版块参数");
+            }
+
+            var fileInfo = new FileInfo(filePath);
+            var mimeType = GetMimeType(filePath);
+            using var fileStream = File.OpenRead(filePath);
+            using var multipartContent = new MultipartFormDataContent();
+            multipartContent.Add(new StringContent(uid), "uid");
+            multipartContent.Add(new StringContent(hash), "hash");
+            if (!string.IsNullOrWhiteSpace(existingAid))
+                multipartContent.Add(new StringContent(existingAid), "aid");
+            multipartContent.Add(new StringContent(mimeType), "filetype");
+            multipartContent.Add(new StringContent(mimeType), "type");
+            multipartContent.Add(new StringContent(fileInfo.Length.ToString()), "size");
+            var fileContent = new StreamContent(fileStream);
+            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mimeType);
+            multipartContent.Add(fileContent, "Filedata", fileInfo.Name);
+
+            var uploadUrl = $"{BaseUrl}/misc.php?mod=swfupload&action=swfupload&operation=poll&fid={Uri.EscapeDataString(forumId)}";
+            var response = await HttpClientManager.Instance.PostAsync(uploadUrl, multipartContent);
+            response.EnsureSuccessStatusCode();
+
+            var responseText = await response.Content.ReadAsStringAsync();
+            using var jsonDocument = JsonDocument.Parse(responseText);
+            var root = jsonDocument.RootElement;
+            var errorCode = root.TryGetProperty("errorcode", out var errorElement) && errorElement.TryGetInt32(out var parsedErrorCode)
+                ? parsedErrorCode
+                : -1;
+            var aid = ReadJsonScalar(root, "aid");
+            if (errorCode != 0 || string.IsNullOrWhiteSpace(aid))
+            {
+                return (false, null, null, null, ReadJsonScalar(root, "message") ?? "服务器未返回有效的投票图片 aid");
+            }
+
+            var smallImageUrl = ResolvePollImageUrl(ReadJsonScalar(root, "smallimg"));
+            var bigImageUrl = ResolvePollImageUrl(ReadJsonScalar(root, "bigimg"));
+            return (true, aid, smallImageUrl, bigImageUrl, null);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 投票选项图片上传失败: {ex.Message}");
+            return (false, null, null, null, ex.Message);
+        }
+    }
+
+    private static string? ReadJsonScalar(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
+    }
+
+    private static string? ResolvePollImageUrl(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return null;
+        }
+
+        return Uri.TryCreate(imagePath, UriKind.Absolute, out var absoluteUri)
+            ? absoluteUri.ToString()
+            : $"{BaseUrl.TrimEnd('/')}/{imagePath.TrimStart('/') }";
+    }
+
+    public async Task<Models.RatingSummary?> GetAllRatingsAsync(
+        string? viewAllRatingsUrl,
+        string threadId,
+        string postId)
+    {
+        if (string.IsNullOrWhiteSpace(threadId) || string.IsNullOrWhiteSpace(postId))
+            return null;
+
+        var urls = new List<string>();
+        if (!string.IsNullOrWhiteSpace(viewAllRatingsUrl))
+            urls.Add(EnsureAjaxParameter(viewAllRatingsUrl));
+
+        var normalizedPostId = postId.StartsWith("post_", StringComparison.OrdinalIgnoreCase)
+            ? postId[5..]
+            : postId;
+        var fallbackUrl = $"{BaseUrl}/forum.php?mod=misc&action=viewratings&tid={Uri.EscapeDataString(threadId)}&pid={Uri.EscapeDataString(normalizedPostId)}&inajax=1";
+        if (!urls.Contains(fallbackUrl, StringComparer.OrdinalIgnoreCase))
+            urls.Add(fallbackUrl);
+
+        foreach (var url in urls)
+        {
+            try
+            {
+                Debug.WriteLine($"📊 获取全部评分: {url}");
+                var response = await HttpClientManager.Instance.GetAsync(url);
+                if (!response.IsSuccessStatusCode)
+                    continue;
+
+                var content = await response.Content.ReadAsStringAsync();
+                var summary = _xmlParsingService.ParseAllRatingsResponse(content);
+                if (summary == null)
+                    continue;
+
+                summary.ViewAllRatingsUrl = url;
+                return summary;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"⚠️ 获取全部评分失败: {ex.Message}");
+            }
+        }
+
+        return null;
+    }
+
+    private static string EnsureAjaxParameter(string url)
+    {
+        url = System.Net.WebUtility.HtmlDecode(url.Trim());
+        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            url = BaseUrl.TrimEnd('/') + "/" + url.TrimStart('/');
+
+        return url.Contains("inajax=", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : $"{url}{(url.Contains('?') ? "&" : "?")}inajax=1";
+    }
+
     /// <summary>
     /// 获取我的收藏页面 HTML (type=thread)
     /// </summary>
@@ -108,12 +342,14 @@ public partial class ApiService
     /// URL: https://i.pcbeta.com/home.php?mod=space&do=thread&view=me&type=thread&inajax=1
     /// 支持 type、page 和 filter 参数
     /// </summary>
-    public async Task<List<Models.ThreadInfo>> GetMyPostsAsync(int page = 1, string filter = "", string type = "thread")
+    public async Task<List<Models.ThreadInfo>> GetMyPostsAsync(int page = 1, string filter = "", string type = "thread", string? userId = null)
     {
         try
         {
             type = type == "reply" ? "reply" : "thread";
             var url = $"https://i.pcbeta.com/home.php?mod=space&do=thread&view=me&type={type}&inajax=1";
+            if (!string.IsNullOrWhiteSpace(userId))
+                url += $"&uid={Uri.EscapeDataString(userId.Trim())}";
             if (page > 1)
                 url += $"&page={page}";
             if (!string.IsNullOrEmpty(filter))
@@ -180,7 +416,242 @@ public partial class ApiService
     {
         public bool IsSuccess { get; set; }
         public string Message { get; set; } = string.Empty;
+        public string ThreadId { get; set; } = string.Empty;
+        public int Page { get; set; }
+        public string CallbackName { get; set; } = string.Empty;
+        public bool IsRecognizedCallback { get; set; }
     }
+
+    /// <summary>
+    /// 解析 Discuz AJAX 提交接口返回的 XML/CDATA 回调。
+    /// </summary>
+    public static ApiResultModel ParsePostResponse(string? responseText, string defaultFailureMessage)
+    {
+        if (string.IsNullOrWhiteSpace(responseText))
+        {
+            return new ApiResultModel { Message = defaultFailureMessage };
+        }
+
+        try
+        {
+            var callbackContent = System.Text.RegularExpressions.Regex.Replace(
+                responseText,
+                @"<!\[CDATA\[(.*?)\]\]>",
+                "$1",
+                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            callbackContent = System.Net.WebUtility.HtmlDecode(callbackContent);
+
+            var errorMatch = System.Text.RegularExpressions.Regex.Match(
+                callbackContent,
+                @"errorhandle[_\w]*\s*\(\s*['""](?<message>.*?)['""]",
+                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (errorMatch.Success)
+            {
+                return new ApiResultModel
+                {
+                    IsSuccess = false,
+                    Message = System.Net.WebUtility.HtmlDecode(errorMatch.Groups["message"].Value),
+                    CallbackName = "errorhandle",
+                    IsRecognizedCallback = true
+                };
+            }
+
+            var successMatch = System.Text.RegularExpressions.Regex.Match(
+                callbackContent,
+                @"(?<callback>succeedhandle(?:_fastpost|_)[\w]*)\s*\(\s*['""](?<url>.*?)['""]\s*,\s*['""](?<message>.*?)['""]",
+                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (successMatch.Success)
+            {
+                var targetUrl = System.Net.WebUtility.HtmlDecode(successMatch.Groups["url"].Value);
+                var threadIdMatch = System.Text.RegularExpressions.Regex.Match(
+                    targetUrl,
+                    @"(?:^|[?&])tid=(?<tid>\d+)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var pageMatch = System.Text.RegularExpressions.Regex.Match(
+                    targetUrl,
+                    @"(?:^|[?&])page=(?<page>\d+)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                return new ApiResultModel
+                {
+                    IsSuccess = true,
+                    Message = System.Net.WebUtility.HtmlDecode(successMatch.Groups["message"].Value),
+                    ThreadId = threadIdMatch.Success ? threadIdMatch.Groups["tid"].Value : string.Empty,
+                    Page = pageMatch.Success && int.TryParse(pageMatch.Groups["page"].Value, out var page) ? page : 0,
+                    CallbackName = successMatch.Groups["callback"].Value,
+                    IsRecognizedCallback = true
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析提交响应失败: {ex.Message}");
+        }
+
+        return new ApiResultModel { Message = defaultFailureMessage };
+    }
+
+    /// <summary>
+    /// 解析发新帖和楼主帖子编辑接口返回的普通 HTML 页面。
+    /// 这两个接口返回 messagetext，而不是 Discuz AJAX 的 succeedhandle/errorhandle 回调。
+    /// </summary>
+    public static ApiResultModel ParseHtmlPostResponse(string? responseText, string defaultFailureMessage, string callbackName)
+    {
+        if (string.IsNullOrWhiteSpace(responseText))
+        {
+            return new ApiResultModel { Message = defaultFailureMessage };
+        }
+
+        try
+        {
+            var html = System.Net.WebUtility.HtmlDecode(responseText);
+            var options = System.Text.RegularExpressions.RegexOptions.Singleline |
+                          System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+
+            var errorMatch = System.Text.RegularExpressions.Regex.Match(
+                html,
+                @"<div[^>]*id=[""']messagetext[""'][^>]*class=[""'][^""']*alert_error[^""']*[""'][^>]*>(?<content>.*?)</div>",
+                options);
+            if (!errorMatch.Success)
+            {
+                errorMatch = System.Text.RegularExpressions.Regex.Match(
+                    html,
+                    @"<div[^>]*class=[""'][^""']*alert_error[^""']*[""'][^>]*id=[""']messagetext[""'][^>]*>(?<content>.*?)</div>",
+                    options);
+            }
+
+            if (errorMatch.Success)
+            {
+                var errorMessage = ExtractHtmlMessage(errorMatch.Groups["content"].Value);
+                return new ApiResultModel
+                {
+                    IsSuccess = false,
+                    Message = string.IsNullOrWhiteSpace(errorMessage) ? defaultFailureMessage : errorMessage,
+                    CallbackName = callbackName,
+                    IsRecognizedCallback = true
+                };
+            }
+
+            var successMatch = System.Text.RegularExpressions.Regex.Match(
+                html,
+                @"<div[^>]*id=[""']messagetext[""'][^>]*class=[""'][^""']*\b(?:alert_right|alert_info)\b[^""']*[""'][^>]*>(?<content>.*?)</div>",
+                options);
+            if (!successMatch.Success)
+            {
+                successMatch = System.Text.RegularExpressions.Regex.Match(
+                    html,
+                    @"<div[^>]*class=[""'][^""']*\b(?:alert_right|alert_info)\b[^""']*[""'][^>]*id=[""']messagetext[""'][^>]*>(?<content>.*?)</div>",
+                    options);
+            }
+
+            if (successMatch.Success)
+            {
+                var successContent = successMatch.Groups["content"].Value;
+                var threadUrlMatch = System.Text.RegularExpressions.Regex.Match(
+                    successContent,
+                    @"viewthread-(?<tid>\d+)-(?<page>\d+)-\d+\.html",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!threadUrlMatch.Success)
+                {
+                    threadUrlMatch = System.Text.RegularExpressions.Regex.Match(
+                        successContent,
+                        @"(?:[?&])tid=(?<tid>\d+)[^'"">]*?(?:[?&])page=(?<page>\d*)",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                }
+
+                var message = ExtractHtmlMessage(successContent);
+                return new ApiResultModel
+                {
+                    IsSuccess = true,
+                    Message = string.IsNullOrWhiteSpace(message) ? "操作成功" : message,
+                    ThreadId = threadUrlMatch.Success ? threadUrlMatch.Groups["tid"].Value : string.Empty,
+                    Page = threadUrlMatch.Success && int.TryParse(threadUrlMatch.Groups["page"].Value, out var page) ? page : 0,
+                    CallbackName = callbackName,
+                    IsRecognizedCallback = true
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析普通 HTML 提交响应失败: {ex.Message}");
+        }
+
+        return new ApiResultModel { Message = defaultFailureMessage };
+    }
+
+    public static ApiResultModel ParseNewThreadResponse(string? responseText, string defaultFailureMessage)
+    {
+        return ParseHtmlPostResponse(responseText, defaultFailureMessage, "newthread_html");
+    }
+
+    /// <summary>
+    /// 提取编辑页面返回的 XML/HTML 提示信息。
+    /// 编辑页面可能返回 XML，具体 HTML 内容位于 CDATA 中。
+    /// </summary>
+    public static bool TryExtractAlertMessage(string? responseText, out string alertMessage)
+    {
+        alertMessage = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(responseText))
+        {
+            return false;
+        }
+
+        try
+        {
+            var htmlContent = responseText;
+            try
+            {
+                var xmlDocument = System.Xml.Linq.XDocument.Parse(responseText);
+                htmlContent = xmlDocument.Root?.Value ?? responseText;
+            }
+            catch (System.Xml.XmlException)
+            {
+                Debug.WriteLine("⚠️ 编辑页面返回内容不是有效 XML，按 HTML 继续检查提示信息");
+            }
+
+            if (!htmlContent.Contains("alert_error", StringComparison.OrdinalIgnoreCase) &&
+                !htmlContent.Contains("alert_info", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var alertMatch = System.Text.RegularExpressions.Regex.Match(
+                htmlContent,
+                @"<div[^>]*class=[""'][^""']*\balert_(?:error|info)\b[^""']*[""'][^>]*>(?<message>.*?)</div>",
+                System.Text.RegularExpressions.RegexOptions.Singleline |
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            if (alertMatch.Success)
+            {
+                alertMessage = ExtractHtmlMessage(alertMatch.Groups["message"].Value);
+            }
+
+            if (string.IsNullOrWhiteSpace(alertMessage))
+            {
+                alertMessage = "编辑操作无法继续，请稍后重试。";
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析编辑页面提示信息失败: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static string ExtractHtmlMessage(string html)
+    {
+        var withoutScripts = System.Text.RegularExpressions.Regex.Replace(
+            html,
+            @"<script\b[^>]*>.*?</script>",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var withoutTags = System.Text.RegularExpressions.Regex.Replace(withoutScripts, "<.*?>", string.Empty);
+        return System.Net.WebUtility.HtmlDecode(withoutTags).Trim();
+    }
+
     /// <summary>
     /// Attempts login with username and password
     /// ✅ 改进：返回元组 (isSuccess, errorMessage)，支持返回具体的错误信息
@@ -214,6 +685,12 @@ public partial class ApiService
             //response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync();
+            if (SessionReviewHandler.IsVerificationPage(content))
+            {
+                Debug.WriteLine("❌ 登录请求仍返回会话验证页面，未进行 XML 解析");
+                return (false, "服务器要求完成安全验证，请稍后重试");
+            }
+
             return _xmlParsingService.IsLoginSuccessful(content);
         }
         catch (Exception ex)
@@ -362,6 +839,7 @@ public partial class ApiService
 
             // Extract username
             var username = _xmlParsingService.ExtractUsernameFromMainPage(content);
+            var userId = _xmlParsingService.ExtractUserIdFromMainPage(content);
 
             // Extract logout URL and formhash
             var (logoutUrl, formHash) = _xmlParsingService.ExtractLogoutInfoFromMainPage(content);
@@ -373,13 +851,27 @@ public partial class ApiService
             }
 
             Debug.WriteLine($"User info - Username: {username}, LogoutUrl: {logoutUrl}");
-
             return (username, logoutUrl, formHash);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Get user info error: {ex.Message}");
             return (null, null, null);
+        }
+    }
+
+    public async Task<string?> GetCurrentUserIdAsync()
+    {
+        try
+        {
+            var response = await HttpClientManager.Instance.GetAsync($"{BaseUrl}/forum.php");
+            response.EnsureSuccessStatusCode();
+            return _xmlParsingService.ExtractUserIdFromMainPage(await response.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Get current user id error: {ex.Message}");
+            return null;
         }
     }
 
@@ -397,10 +889,13 @@ public partial class ApiService
 
             var content = await response.Content.ReadAsStringAsync();
             LastPageContent = content;  // ✅ 保存响应内容用于登录检测
-            return _xmlParsingService.ParseThreadList(content);
+            LastSubForums = _xmlParsingService.ParseSubForums(content);
+            Debug.WriteLine($"Thread list parsed subforums: {LastSubForums.Count}");
+            return _xmlParsingService.ParseThreadList(content, boardId);
         }
         catch (Exception ex)
         {
+            LastSubForums = new List<Models.ForumSection>();
             Debug.WriteLine($"Thread list API error: {ex.Message}");
             return new List<Models.ThreadInfo>();
         }
@@ -409,22 +904,43 @@ public partial class ApiService
     /// <summary>
     /// Fetches content of a specific thread
     /// </summary>
-    public async Task<Models.ThreadContent> GetThreadContentAsync(string threadId, int page = 1)
+    public async Task<Models.ThreadContent> GetThreadContentAsync(string threadId, int page = 1, int? stand = null)
     {
         try
         {
+            LastPageContent = string.Empty;
             var url = $"{BaseUrl}/forum.php?mod=viewthread&tid={threadId}&inajax=1";
             if (page > 1)
                 url += $"&page={page}";
+            if (stand.HasValue)
+                url += $"&stand={stand.Value}";
 
             var response = await HttpClientManager.Instance.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync();
+            LastPageContent = content;
+
+            var errorMessage = _xmlParsingService.ExtractErrorMessageFromResponse(content);
+            if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                return new Models.ThreadContent
+                {
+                    Id = "ERROR",
+                    Title = errorMessage,
+                    Author = string.Empty,
+                    PostTime = "发表于 --",
+                    PlainTextContent = string.Empty,
+                    RawHtmlContent = string.Empty,
+                    Replies = 0
+                };
+            }
+
             return _xmlParsingService.ParseThreadContent(content, page);
         }
         catch (Exception ex)
         {
+            LastPageContent = string.Empty;
             Debug.WriteLine($"Thread content API error: {ex.Message}");
             return new Models.ThreadContent
             {
@@ -660,13 +1176,13 @@ public partial class ApiService
             if (!File.Exists(filePath))
             {
                 Debug.WriteLine($"❌ 文件不存在: {filePath}");
-                return null;
+                return new UploadResult { IsSuccess = false, ErrorMessage = "上传文件不存在" };
             }
 
             if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(hash))
             {
                 Debug.WriteLine("❌ 缺少认证参数（uid 或 hash）");
-                return null;
+                return new UploadResult { IsSuccess = false, ErrorMessage = "上传认证参数缺失，请重新登录后重试" };
             }
 
             var fileInfo = new FileInfo(filePath);
@@ -678,7 +1194,7 @@ public partial class ApiService
             if (TextContainsChinese(fileName))
             {
                 Debug.WriteLine("⚠️ 文件名包含中文");
-                return null;
+                return new UploadResult { IsSuccess = false, ErrorMessage = "文件名不能包含中文，请修改文件名后重试" };
             }
 
             Debug.WriteLine($"📤 开始上传文件: {fileName}");
@@ -724,7 +1240,7 @@ public partial class ApiService
             Debug.WriteLine($"📥 上传响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
             if(responseText=="-1")
             {
-                return null;
+                return new UploadResult { IsSuccess = false, ErrorMessage = "服务器拒绝了文件上传请求" };
             }
 
             // 判断上传是否成功
@@ -748,22 +1264,30 @@ public partial class ApiService
 
                 return new UploadResult
                 {
-                    Url = uploadUrl,
-                    AttachmentId = attachmentId,
-                    FileName = fileName,
-                    FileSize = fileSize.ToString()
+                    IsSuccess = true,
+                    Detail = new UploadResultDetail
+                    {
+                        Url = uploadUrl,
+                        AttachmentId = attachmentId,
+                        FileName = fileName,
+                        FileSize = fileSize.ToString()
+                    }
                 };
             }
             else
             {
                 Debug.WriteLine($"❌ 文件上传失败: {responseText}");
-                return null;
+                return new UploadResult
+                {
+                    IsSuccess = false,
+                    ErrorMessage = string.IsNullOrWhiteSpace(responseText) ? "服务器返回空响应" : responseText.Trim()
+                };
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 上传文件错误: {ex.Message}");
-            return null;
+            return new UploadResult { IsSuccess = false, ErrorMessage = $"上传文件失败：{ex.Message}" };
         }
     }
     /// <summary>
@@ -841,18 +1365,26 @@ public partial class ApiService
     /// </summary>
     public async Task<bool> BindAttachmentAsync(string attachmentId, string forumId,bool isImage)
     {
+        return !string.IsNullOrWhiteSpace(await BindAttachmentAndGetIconUrlAsync(attachmentId, forumId, isImage));
+    }
+
+    /// <summary>
+    /// 绑定附件并返回服务器 XML 中当前附件的 Logo URL。
+    /// </summary>
+    public async Task<string?> BindAttachmentAndGetIconUrlAsync(string attachmentId, string forumId, bool isImage)
+    {
         try
         {
             if (string.IsNullOrEmpty(attachmentId))
             {
                 Debug.WriteLine("❌ 附件ID为空");
-                return false;
+                return null;
             }
 
             if (string.IsNullOrEmpty(forumId))
             {
                 Debug.WriteLine("❌ 论坛ID为空");
-                return false;
+                return null;
             }
 
             // 构建绑定URL
@@ -877,25 +1409,89 @@ public partial class ApiService
 
             // 判断绑定是否成功
             // 成功响应包含 <root><![CDATA[...]]></root> 和 HTML 表格内容
-            bool isSuccess = responseText.Contains("<root>") && 
-                           responseText.Contains("<![CDATA[") && 
-                           (responseText.Contains("attswf") || responseText.Contains("attachupdate"));
+            bool isSuccess = responseText.Contains("<root", StringComparison.OrdinalIgnoreCase) &&
+                           responseText.Contains("<![CDATA[", StringComparison.OrdinalIgnoreCase) &&
+                           (isImage
+                               ? responseText.Contains($"image_td_{attachmentId}", StringComparison.OrdinalIgnoreCase)
+                               : responseText.Contains("attswf", StringComparison.OrdinalIgnoreCase) ||
+                                 responseText.Contains("attachupdate", StringComparison.OrdinalIgnoreCase));
 
             if (isSuccess)
             {
                 Debug.WriteLine($"✅ 附件绑定成功");
-                return true;
+                return isImage
+                    ? ExtractImageUrl(responseText, attachmentId) ?? string.Empty
+                    : ExtractAttachmentFileTypeIconUrl(responseText, attachmentId);
             }
             else
             {
                 Debug.WriteLine($"❌ 附件绑定失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return false;
+                return null;
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 绑定附件错误: {ex.Message}");
-            return false;
+            return null;
+        }
+    }
+
+    private static string? ExtractImageUrl(string responseText, string attachmentId)
+    {
+        try
+        {
+            var imageTagPattern = $@"<img\b[^>]*\bid=""image_{System.Text.RegularExpressions.Regex.Escape(attachmentId)}""[^>]*>";
+            var imageTagMatch = System.Text.RegularExpressions.Regex.Match(
+                responseText,
+                imageTagPattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+            if (!imageTagMatch.Success)
+                return null;
+
+            var srcMatch = System.Text.RegularExpressions.Regex.Match(
+                imageTagMatch.Value,
+                @"\bsrc=""([^""]+)""",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+            if (!srcMatch.Success)
+                return null;
+
+            var imagePath = System.Net.WebUtility.HtmlDecode(srcMatch.Groups[1].Value.Trim());
+            return Uri.TryCreate(imagePath, UriKind.Absolute, out var absoluteUri)
+                ? absoluteUri.ToString()
+                : $"{BaseUrl.TrimEnd('/')}/{imagePath.TrimStart('/')}";
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"⚠️ 提取图片 URL 失败: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static string? ExtractAttachmentFileTypeIconUrl(string responseText, string attachmentId)
+    {
+        try
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(
+                responseText,
+                $@"<p[^>]*id=['""]attach{System.Text.RegularExpressions.Regex.Escape(attachmentId)}['""][^>]*>.*?<img[^>]*src=['""]([^'""]*static/image/filetype/[^'""]+)['""]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            var iconUrl = System.Net.WebUtility.HtmlDecode(match.Groups[1].Value);
+            return Uri.TryCreate(iconUrl, UriKind.Absolute, out var absoluteUri)
+                ? absoluteUri.ToString()
+                : $"{BaseUrl.TrimEnd('/')}/{iconUrl.TrimStart('/') }";
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"⚠️ 提取附件 Logo URL 失败: {ex.Message}");
+            return null;
         }
     }
 
@@ -966,7 +1562,7 @@ public partial class ApiService
     /// 调用 /forum.php?mod=post&action=reply 接口
     /// ✅ 改进：支持附件元数据参数（描述、阅读权限、售价），仅对附件添加权限和售价参数
     /// </summary>
-    public async Task<ApiResultModel> SubmitReplyLZAsync(string forumId, string threadId, string replyContent, string formhash, List<AttachmentMetadata>? attachments = null)
+    public async Task<ApiResultModel> SubmitReplyLZAsync(string forumId, string threadId, string replyContent, string formhash, List<AttachmentMetadata>? attachments = null, int? stand = null)
     {
         try
         {
@@ -994,6 +1590,11 @@ public partial class ApiService
                 { "usesig", "1" },
                 { "replysubmit", "yes" }
             };
+
+            if (stand.HasValue)
+            {
+                data["stand"] = stand.Value.ToString();
+            }
 
             // ✅ 新增：添加附件元数据参数
             if (attachments != null && attachments.Count > 0)
@@ -1047,19 +1648,7 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 提交响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}...");
 
-            // 判断提交是否成功
-            // 成功的响应可能包含："成功"
-            bool isSuccess = responseText.Contains("成功");
-
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 回帖提交失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return new ApiResultModel() { IsSuccess = false, Message = "回帖提交失败" };
-            }
+            return ParsePostResponse(responseText, "回帖提交失败");
         }
         catch (Exception ex)
         {
@@ -1073,7 +1662,7 @@ public partial class ApiService
     /// 调用 /forum.php?mod=post&action=reply 接口
     /// ✅ 改进：添加 noticeauthor、noticeauthormsg 参数，并正确格式化 noticetrimstr，支持附件元数据，仅对附件添加权限和售价
     /// </summary>
-    public async Task<ApiResultModel> SubmitReplyPLQAsync(string forumId, string threadId, string replyContent, string formhash, string noticetrimstr, string noticeauthormsg, string userReplyId, string noticeauthor = "", List<AttachmentMetadata>? attachments = null)
+    public async Task<ApiResultModel> SubmitReplyPLQAsync(string forumId, string threadId, string replyContent, string formhash, string noticetrimstr, string noticeauthormsg, string userReplyId, string noticeauthor = "", List<AttachmentMetadata>? attachments = null, int? stand = null)
     {
         try
         {
@@ -1105,6 +1694,11 @@ public partial class ApiService
                 { "noticetrimstr", noticetrimstr },  // ✅ 改进：使用格式化后的参数
                 { "noticeauthormsg", noticeauthormsg }  // ✅ 新增：添加纯文本内容参数
             };
+
+            if (stand.HasValue)
+            {
+                data["stand"] = stand.Value.ToString();
+            }
 
             // ✅ 关键：如果有 noticeauthor（加密的用户名），则添加到表单
             if (!string.IsNullOrEmpty(noticeauthor))
@@ -1172,19 +1766,7 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 提交响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}...");
 
-            // 判断提交是否成功
-            // 成功的响应可能包含："成功"
-            bool isSuccess = responseText.Contains("成功");
-
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 回帖提交失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return new ApiResultModel() { IsSuccess = false, Message = "回帖提交失败" };
-            }
+            return ParsePostResponse(responseText, "回帖提交失败");
         }
         catch (Exception ex)
         {
@@ -1356,18 +1938,14 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 评分响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
 
-            // 判断评分是否成功
-            bool isSuccess = responseText.Contains("感谢您的参与，现在将转入评分前页面");
+            // 使用回帖相同的 Discuz AJAX 响应解析逻辑，解析评分成功或失败回调。
+            var result = ParsePostResponse(responseText, "评分提交失败");
+            if (!result.IsSuccess)
+            {
+                Debug.WriteLine($"❌ 评分提交失败: {result.Message}");
+            }
 
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 评分提交失败");
-                return new ApiResultModel() { IsSuccess = false, Message = "评分提交失败" };
-            }
+            return result;
         }
         catch (Exception ex)
         {
@@ -1395,6 +1973,27 @@ public partial class ApiService
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync();
+
+            // 评分页面可能直接返回提示信息，此时不应继续解析并打开评分窗口。
+            if (content.Contains("alert_error", StringComparison.OrdinalIgnoreCase) ||
+                content.Contains("alert_info", StringComparison.OrdinalIgnoreCase))
+            {
+                var alertMatch = System.Text.RegularExpressions.Regex.Match(
+                    content,
+                    @"<div[^>]*class=[""'][^""']*\balert_(?:error|info)\b[^""']*[""'][^>]*>(?<message>.*?)</div>",
+                    System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                var alertMessage = alertMatch.Success
+                    ? ExtractHtmlMessage(alertMatch.Groups["message"].Value)
+                    : string.Empty;
+                if (string.IsNullOrWhiteSpace(alertMessage))
+                    alertMessage = "评分操作无法继续，请稍后重试";
+
+                Debug.WriteLine($"⚠️ 获取评分表单返回提示: {alertMessage}");
+                await MainThread.InvokeOnMainThreadAsync(() =>
+                    App.Current?.MainPage?.DisplayAlert("评分提示", alertMessage, "确定"));
+                return null;
+            }
 
             // 提取评分范围 和 今日剩余配额
             // 格式: <td>0 ~ 6</td><td>25</td>
@@ -1536,18 +2135,19 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 点评响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
 
-            // 判断点评是否成功 - 根据提示词4.txt，成功响应包含 "点评成功"
-            bool isSuccess = responseText.Contains("点评成功");
+            // 使用回帖相同的 Discuz AJAX 响应解析逻辑，提取 errorhandle_comment 中的失败原因。
+            var result = ParsePostResponse(responseText, "点评提交失败");
+            if (!result.IsSuccess && responseText.Contains("点评成功"))
+            {
+                return new ApiResultModel { IsSuccess = true };
+            }
 
-            if (isSuccess)
+            if (!result.IsSuccess)
             {
-                return new ApiResultModel() { IsSuccess = true };
+                Debug.WriteLine($"❌ 点评提交失败: {result.Message}");
             }
-            else
-            {
-                Debug.WriteLine($"❌ 点评提交失败 - 响应中未包含'点评成功'标识");
-                return new ApiResultModel() { IsSuccess = false, Message = "点评提交失败" };
-            }
+
+            return result;
         }
         catch (Exception ex)
         {
@@ -1741,19 +2341,7 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 编辑响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}...");
 
-            // 判断编辑是否成功
-            // 成功的响应包含："帖子编辑成功"
-            bool isSuccess = responseText.Contains("帖子编辑成功");
-
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 回帖编辑失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return new ApiResultModel() { IsSuccess = false, Message = "回帖编辑失败" };
-            }
+            return ParseHtmlPostResponse(responseText, "回帖编辑失败", "editreply_html");
         }
         catch (Exception ex)
         {
@@ -1813,7 +2401,15 @@ public partial class ApiService
         bool allownoticeauthor = true,
         bool usesig = true,
         // ✅ 新增：typeid（主题分类）
-        string typeid = "0"
+        string typeid = "0",
+        PollPostData? pollPostData = null,
+        bool isRewardPost = false,
+        string rewardPrice = "",
+        bool isDebatePost = false,
+        string affirmPoint = "",
+        string negaPoint = "",
+        string endTime = "",
+        string umpire = ""
     )
     {
         try
@@ -1912,7 +2508,129 @@ public partial class ApiService
                 Debug.WriteLine($"📎 无附件数据");
             }
 
-            var content = new FormUrlEncodedContent(data);
+            var formData = data.Select(item => new KeyValuePair<string, string>(item.Key, item.Value)).ToList();
+            HttpContent content;
+            if (isRewardPost)
+            {
+                formData.Add(new KeyValuePair<string, string>("special", "3"));
+                formData.Add(new KeyValuePair<string, string>("rewardprice", rewardPrice));
+                content = new FormUrlEncodedContent(formData);
+            }
+            else if (isDebatePost)
+            {
+                formData.Add(new KeyValuePair<string, string>("special", "5"));
+                formData.Add(new KeyValuePair<string, string>("affirmpoint", affirmPoint));
+                formData.Add(new KeyValuePair<string, string>("negapoint", negaPoint));
+                formData.Add(new KeyValuePair<string, string>("endtime", endTime));
+                formData.Add(new KeyValuePair<string, string>("umpire", umpire));
+                content = new FormUrlEncodedContent(formData);
+            }
+            else if (pollPostData != null)
+            {
+                var attachmentFields = formData
+                    .Where(item => item.Key.StartsWith("attachnew[", StringComparison.Ordinal) ||
+                                   item.Key.StartsWith("attachupdate[", StringComparison.Ordinal))
+                    .ToList();
+                formData.Clear();
+                formData.Add(new KeyValuePair<string, string>("formhash", formhash));
+                formData.Add(new KeyValuePair<string, string>("posttime", posttime));
+                formData.Add(new KeyValuePair<string, string>("delattachop", pollPostData.DeleteAttachOp));
+                formData.Add(new KeyValuePair<string, string>("wysiwyg", "1"));
+                formData.Add(new KeyValuePair<string, string>("fid", forumId));
+                formData.Add(new KeyValuePair<string, string>("tid", threadId));
+                formData.Add(new KeyValuePair<string, string>("pid", postId));
+                formData.Add(new KeyValuePair<string, string>("page", pollPostData.Page));
+                formData.Add(new KeyValuePair<string, string>("special", "1"));
+                formData.Add(new KeyValuePair<string, string>("typeid", typeid));
+                formData.Add(new KeyValuePair<string, string>("subject", subject));
+
+                foreach (var unusedAttachmentId in pollPostData.UnusedAttachmentIds)
+                    formData.Add(new KeyValuePair<string, string>("unused[]", unusedAttachmentId));
+
+                formData.Add(new KeyValuePair<string, string>("polls", "yes"));
+                formData.Add(new KeyValuePair<string, string>("fid", forumId));
+
+                foreach (var option in pollPostData.Options)
+                {
+                    var isExistingOption = !string.IsNullOrWhiteSpace(option.OptionId);
+                    var optionId = option.OptionId;
+                    var displayOrderKey = isExistingOption ? $"displayorder[{optionId}]" : "displayorder[]";
+                    var optionKey = isExistingOption ? $"polloption[{optionId}]" : "polloption[]";
+                    if (isExistingOption)
+                    {
+                        formData.Add(new KeyValuePair<string, string>($"polloptionid[{optionId}]", optionId));
+                    }
+
+                    formData.Add(new KeyValuePair<string, string>(displayOrderKey, option.DisplayOrder ?? "0"));
+                    formData.Add(new KeyValuePair<string, string>(optionKey, option.Text ?? string.Empty));
+                    formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+
+                    if (isExistingOption && !option.IsPollImageReplaced)
+                    {
+                        formData.Add(new KeyValuePair<string, string>($"pollimage[{optionId}]", option.PollImageAid ?? string.Empty));
+                    }
+                    else if (!string.IsNullOrWhiteSpace(option.PollImageAid))
+                    {
+                        formData.Add(new KeyValuePair<string, string>("pollimage[]", option.PollImageAid));
+                    }
+                }
+
+                formData.Add(new KeyValuePair<string, string>("displayorder[]", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("polloption[]", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("displayorder[]", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("polloption[]", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("maxchoices", pollPostData.MaxChoices));
+                formData.Add(new KeyValuePair<string, string>("expiration", pollPostData.Expiration));
+                if (pollPostData.VisibilityPoll)
+                    formData.Add(new KeyValuePair<string, string>("visibilitypoll", "1"));
+                if (pollPostData.Overt)
+                    formData.Add(new KeyValuePair<string, string>("overt", "1"));
+
+                formData.Add(new KeyValuePair<string, string>("message", message));
+                formData.Add(new KeyValuePair<string, string>("replycredit_times", replycreditTimes));
+                formData.Add(new KeyValuePair<string, string>("replycredit_extcredits", replycreditExtcredits));
+                formData.Add(new KeyValuePair<string, string>("replycredit_membertimes", replycreditMembertimes));
+                formData.Add(new KeyValuePair<string, string>("replycredit_random", replycreditRandom));
+                formData.Add(new KeyValuePair<string, string>("readperm", readperm));
+                formData.Add(new KeyValuePair<string, string>("tags", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("allownoticeauthor", allownoticeauthor ? "1" : "0"));
+                formData.Add(new KeyValuePair<string, string>("usesig", usesig ? "1" : "0"));
+                formData.Add(new KeyValuePair<string, string>("save", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("uploadalbum", pollPostData.UploadAlbum));
+                formData.Add(new KeyValuePair<string, string>("newalbum", pollPostData.NewAlbum));
+                formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                formData.AddRange(attachmentFields);
+
+                var multipartContent = new MultipartFormDataContent();
+                foreach (var item in formData)
+                {
+                    if (item.Key == "file")
+                    {
+                        var emptyFilePart = new ByteArrayContent(Array.Empty<byte>());
+                        emptyFilePart.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+                        emptyFilePart.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("form-data")
+                        {
+                            Name = "file",
+                            FileName = string.Empty
+                        };
+                        multipartContent.Add(emptyFilePart);
+                    }
+                    else
+                    {
+                        multipartContent.Add(new StringContent(item.Value), item.Key);
+                    }
+                }
+
+                content = multipartContent;
+            }
+            else
+            {
+                content = new FormUrlEncodedContent(formData);
+            }
+
             var submitUrl = $"{BaseUrl}/forum.php?mod=post&action=edit&extra=&editsubmit=yes";
 
             Debug.WriteLine($"📝 开始提交编辑楼主发帖: fid={forumId}, tid={threadId}, pid={postId}");
@@ -1928,19 +2646,7 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 编辑响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}...");
 
-            // 判断编辑是否成功
-            // 成功的响应包含："帖子编辑成功"
-            bool isSuccess = responseText.Contains("帖子编辑成功");
-
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 楼主发帖编辑失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return new ApiResultModel() { IsSuccess = false, Message = "楼主发帖编辑失败" };
-            }
+            return ParseHtmlPostResponse(responseText, "楼主发帖编辑失败", "editopreply_html");
         }
         catch (Exception ex)
         {
@@ -1993,6 +2699,76 @@ public partial class ApiService
         }
     }
 
+    /// <summary>
+    /// 获取指定用户的资料信息
+    /// </summary>
+    public async Task<Models.UserProfileInfo?> GetUserProfileAsync(string userId)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+                return null;
+
+            var url = $"https://i.pcbeta.com/home.php?mod=space&uid={Uri.EscapeDataString(userId.Trim())}&do=profile";
+            var response = await HttpClientManager.Instance.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            var content = await response.Content.ReadAsStringAsync();
+            LastPageContent = content;
+            return _xmlParsingService.ParseUserProfile(content);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Get user profile by userid error: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 获取当前用户未读提醒数量。
+    /// </summary>
+    public async Task<int> GetUnreadNoticeCountAsync(string userId)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+                return 0;
+
+            var url = $"https://i.pcbeta.com/home.php?mod=space&uid={Uri.EscapeDataString(userId.Trim())}&do=profile";
+            using var response = await HttpClientManager.Instance.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                Debug.WriteLine($"Get unread notice count failed: {(int)response.StatusCode}");
+                return 0;
+            }
+
+            var content = await response.Content.ReadAsStringAsync();
+            LastPageContent = content;
+
+            var promptMatch = Regex.Match(
+                content,
+                "<a\\b(?=[^>]*\\bid\\s*=\\s*['\"]myprompt['\"])([^>]*)>(.*?)</a>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!promptMatch.Success)
+                return 0;
+
+            var attributes = promptMatch.Groups[1].Value;
+            var text = System.Net.WebUtility.HtmlDecode(promptMatch.Groups[2].Value);
+            if (!Regex.IsMatch(attributes, "\\bclass\\s*=\\s*['\"][^'\"]*\\bnew\\b[^'\"]*['\"]", RegexOptions.IgnoreCase))
+                return 0;
+
+            var countMatch = Regex.Match(text, @"提醒\s*[（(]\s*(\d+)\s*[）)]", RegexOptions.IgnoreCase);
+            return countMatch.Success && int.TryParse(countMatch.Groups[1].Value, out var count)
+                ? count
+                : 0;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Get unread notice count error: {ex.Message}");
+            return 0;
+        }
+    }
+
     public async Task<ApiResultModel> PostNewThreadAsync(
         string forumId, 
         string subject, 
@@ -2011,7 +2787,14 @@ public partial class ApiService
         bool allownoticeauthor = true,
         bool usesig = true,
         // ✅ 新增：typeid（主题分类）
-        string typeid = "0"
+        string typeid = "0",
+        string special = "",
+        PollPostData? pollPostData = null,
+        string rewardPrice = "",
+        string affirmPoint = "",
+        string negaPoint = "",
+        string endTime = "",
+        string umpire = ""
     )
     {
         try
@@ -2063,6 +2846,11 @@ public partial class ApiService
                 { "usesig", usesig ? "1" : "0" }
             };
 
+            if (!string.IsNullOrWhiteSpace(special))
+            {
+                data["special"] = special;
+            }
+
             // ✅ 新增：添加附件元数据参数
             if (attachments != null && attachments.Count > 0)
             {
@@ -2104,7 +2892,53 @@ public partial class ApiService
                 Debug.WriteLine($"📎 无附件数据");
             }
 
-            var content = new FormUrlEncodedContent(data);
+            var formData = data.Select(item => new KeyValuePair<string, string>(item.Key, item.Value)).ToList();
+            if (special == "1" && pollPostData != null)
+            {
+                formData.Add(new KeyValuePair<string, string>("polls", "yes"));
+                formData.Add(new KeyValuePair<string, string>("fid", forumId));
+                formData.Add(new KeyValuePair<string, string>("tpolloption", "1"));
+
+                foreach (var option in pollPostData.Options)
+                {
+                    formData.Add(new KeyValuePair<string, string>("displayorder[]", option.DisplayOrder ?? string.Empty));
+                    formData.Add(new KeyValuePair<string, string>("polloption[]", option.Text ?? string.Empty));
+                    if (!string.IsNullOrWhiteSpace(option.PollImageAid))
+                    {
+                        formData.Add(new KeyValuePair<string, string>("pollimage[]", option.PollImageAid));
+                    }
+
+                    formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                }
+
+                formData.Add(new KeyValuePair<string, string>("polloption[]", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("file", string.Empty));
+                formData.Add(new KeyValuePair<string, string>("polloptions", pollPostData.IsSingleBoxMode ? pollPostData.OptionsText : string.Empty));
+                formData.Add(new KeyValuePair<string, string>("maxchoices", pollPostData.MaxChoices));
+                formData.Add(new KeyValuePair<string, string>("expiration", pollPostData.Expiration));
+                if (pollPostData.VisibilityPoll)
+                {
+                    formData.Add(new KeyValuePair<string, string>("visibilitypoll", "1"));
+                }
+
+                if (pollPostData.Overt)
+                {
+                    formData.Add(new KeyValuePair<string, string>("overt", "1"));
+                }
+            }
+            else if (special == "3")
+            {
+                formData.Add(new KeyValuePair<string, string>("rewardprice", rewardPrice));
+            }
+            else if (special == "5")
+            {
+                formData.Add(new KeyValuePair<string, string>("affirmpoint", affirmPoint));
+                formData.Add(new KeyValuePair<string, string>("negapoint", negaPoint));
+                formData.Add(new KeyValuePair<string, string>("endtime", endTime));
+                formData.Add(new KeyValuePair<string, string>("umpire", umpire));
+            }
+
+            var content = new FormUrlEncodedContent(formData);
             var submitUrl = $"{BaseUrl}/forum.php?mod=post&action=newthread&fid={forumId}&extra=&infloat=yes&topicsubmit=yes";
 
             Debug.WriteLine($"📝 开始提交新帖: fid={forumId}");
@@ -2117,24 +2951,33 @@ public partial class ApiService
             var responseText = await response.Content.ReadAsStringAsync();
             Debug.WriteLine($"📥 提交响应: {responseText.Substring(0, Math.Min(200, responseText.Length))}...");
 
-            // 判断提交是否成功
-            // 成功的响应包含："您的主题已发布"
-            bool isSuccess = responseText.Contains("您的主题已发布");
-
-            if (isSuccess)
-            {
-                return new ApiResultModel() { IsSuccess = true };
-            }
-            else
-            {
-                Debug.WriteLine($"❌ 新帖发布失败: {responseText.Substring(0, Math.Min(200, responseText.Length))}");
-                return new ApiResultModel() { IsSuccess = false, Message = "新帖发布失败" };
-            }
+            return ParseNewThreadResponse(responseText, "新帖发布失败");
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 提交新帖错误: {ex.Message}");
             return new ApiResultModel() { IsSuccess = false, Message = "提交新帖异常，请稍后重试" };
+        }
+    }
+
+    public async Task<(bool IsValid, string Message)> CheckUserExistsAsync(string username)
+    {
+        try
+        {
+            var url = $"{BaseUrl}/forum.php?mod=ajax&inajax=1&action=checkuserexists&username={Uri.EscapeDataString(username)}";
+            using var response = await HttpClientManager.Instance.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            var text = await response.Content.ReadAsStringAsync();
+            var isValid = !text.Contains("指定用户不存在或被冻结", StringComparison.OrdinalIgnoreCase)
+                && text.Contains("check_right", StringComparison.OrdinalIgnoreCase);
+            return isValid
+                ? (true, "裁判用户名有效")
+                : (false, "抱歉，指定用户不存在或被冻结");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 检查用户名失败: {ex.Message}");
+            return (false, "裁判用户名检查失败，请稍后重试");
         }
     }
 }
@@ -2176,9 +3019,18 @@ public class AttachmentPurchaseParams
 
 /// <summary>
 /// 文件上传结果（用于回帖中的图片和附件上传）
-/// ✅ 新增：用于返回文件上传操作的结果
 /// </summary>
 public class UploadResult
+{
+    public bool IsSuccess { get; set; }
+    public string? ErrorMessage { get; set; }
+    public UploadResultDetail? Detail { get; set; }
+}
+/// <summary>
+/// 文件上传结果（用于回帖中的图片和附件上传）
+/// ✅ 新增：用于返回文件上传操作的结果
+/// </summary>
+public class UploadResultDetail
 {
     /// <summary>上传后的文件URL（可能与上传接口URL相同）</summary>
     public string? Url { get; set; }
@@ -2191,6 +3043,12 @@ public class UploadResult
 
     /// <summary>文件大小（字节数）</summary>
     public string? FileSize { get; set; }
+
+    /// <summary>服务器绑定响应中返回的附件类型 Logo 地址</summary>
+    public string? FileTypeIconUrl { get; set; }
+
+    /// <summary>服务器图片绑定响应中返回的图片地址（用于图片预览）</summary>
+    public string? ImageUrl { get; set; }
 }
 
 /// <summary>

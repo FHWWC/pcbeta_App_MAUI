@@ -37,6 +37,20 @@ public class FileDownloadService
 
         try
         {
+            if (ImageDataLoader.IsBase64Image(url))
+            {
+                if (!ImageDataLoader.TryDecodeBase64Image(url, out var imageBytes, out var extension))
+                {
+                    await ShowError("错误", "Base64 图片数据无效");
+                    return false;
+                }
+
+                suggestedFileName ??= $"base64_image_{DateTime.Now:yyyyMMdd_HHmmss}.{extension}";
+                using var imageStream = new MemoryStream(imageBytes, writable: false);
+                var file = await FileSaver.Default.SaveAsync(suggestedFileName, imageStream, CancellationToken.None);
+                return file.IsSuccessful;
+            }
+
             // 验证 URL 是否有效
             if (!IsValidUrl(url))
             {

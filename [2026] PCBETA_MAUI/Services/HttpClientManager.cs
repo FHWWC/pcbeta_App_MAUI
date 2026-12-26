@@ -1,5 +1,8 @@
 using System.Net.Http;
 using System.Diagnostics;
+using PCBetaMAUI.Models;
+using System.Text.Json;
+using System.Text;
 
 namespace PCBetaMAUI.Services;
 
@@ -10,8 +13,11 @@ namespace PCBetaMAUI.Services;
 /// </summary>
 public static class HttpClientManager
 {
+    private static readonly AsyncLocal<int> _autoRecoverySuppression = new();
+    private static readonly SemaphoreSlim _reauthenticationLock = new(1, 1);
     //  改为可变的引用，支持重新创建
-    private static HttpClientWithCookieManagement _httpClientWrapper = CreateNewHttpClient();
+    private static HttpClientWithCookieManagement _httpClientWrapper =
+        CreateNewHttpClient().GetAwaiter().GetResult();
 
     /// <summary>
     /// 获取全局 HttpClient 实例的包装对象
@@ -21,7 +27,7 @@ public static class HttpClientManager
     /// <summary>
     /// 创建全新的 HttpClient 和 Handler
     /// </summary>
-    private static HttpClientWithCookieManagement CreateNewHttpClient()
+    private static async Task<HttpClientWithCookieManagement> CreateNewHttpClient()
     {
         var handler = new HttpClientHandler
         {
@@ -40,12 +46,35 @@ public static class HttpClientManager
         };
 
         // 根据运行平台设置 User-Agent
+        AppOnlineConfig config=new AppOnlineConfig();
+
+        try
+        {
+            var appResult = await new HttpClient().GetStringAsync("https://pastebin.com/raw/ajyLmGX1").ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(appResult))
+            {
+                config=JsonSerializer.Deserialize<AppOnlineConfig>(appResult);
+            }
+
+        }
+        catch(Exception ex)
+        {
+
+        }
+
 #if ANDROID
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36 CrKey/1.54.250320");
+        if (!string.IsNullOrWhiteSpace(config.AndroidUA))
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(config.AndroidUA);
+        }
+
         //client.DefaultRequestHeaders.Add("sec-ch-ua-mobile", "?0");
         //client.DefaultRequestHeaders.Add("sec-ch-ua-platform", "Windows");
 #else
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36");
+        if (!string.IsNullOrWhiteSpace(config.WinUA))
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(config.WinUA);
+        }
 #endif
 
         //  添加Accept-Encoding头部
@@ -73,7 +102,7 @@ public static class HttpClientManager
     /// ⚠️ 重置 HttpClient（创建全新实例）
     /// 这是最彻底的方式清除所有 Cookie 和会话信息
     /// </summary>
-    public static void ResetHttpClient()
+    public static async Task ResetHttpClientAsync()
     {
         try
         {
@@ -83,13 +112,31 @@ public static class HttpClientManager
             _httpClientWrapper?.Dispose();
 
             // 创建全新的 HttpClient 和 Handler
-            _httpClientWrapper = CreateNewHttpClient();
+            _httpClientWrapper = await CreateNewHttpClient().ConfigureAwait(false);
 
             Debug.WriteLine(" HttpClient 已重置，所有 Cookie 已清除");
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 重置 HttpClient 时出错: {ex.Message}");
+        }
+    }
+
+    internal static bool IsAutoRecoverySuppressed => _autoRecoverySuppression.Value > 0;
+
+    internal static IDisposable SuppressAutoRecovery()
+    {
+        _autoRecoverySuppression.Value++;
+        return new AutoRecoveryScope();
+    }
+
+    internal static SemaphoreSlim GetReauthenticationLock() => _reauthenticationLock;
+
+    private sealed class AutoRecoveryScope : IDisposable
+    {
+        public void Dispose()
+        {
+            _autoRecoverySuppression.Value = Math.Max(0, _autoRecoverySuppression.Value - 1);
         }
     }
 }
@@ -101,6 +148,7 @@ public class HttpClientWithCookieManagement : IDisposable
 {
     private const string LoginPageUrl = "https://bbs.pcbeta.com/member.php?mod=logging&action=login";
     private const string AccessReviewUrl = "https://bbs.pcbeta.com/__access_review";
+    private static readonly SemaphoreSlim _sessionReviewLock = new(1, 1);
     private readonly HttpClient _httpClient;
     private readonly HttpClientHandler _handler;
     private readonly Task _environmentVerificationTask;
@@ -153,7 +201,7 @@ public class HttpClientWithCookieManagement : IDisposable
             });
 
             using var reviewResponse = await _httpClient.PostAsync(AccessReviewUrl, reviewContent);
-            await reviewResponse.Content.ReadAsStringAsync();
+            var reviewResultText= await reviewResponse.Content.ReadAsStringAsync();
             reviewResponse.EnsureSuccessStatusCode();
 
             var verifiedCookie = _handler.CookieContainer
@@ -178,8 +226,9 @@ public class HttpClientWithCookieManagement : IDisposable
 
     public async Task<HttpResponseMessage> GetAsync(string requestUri)
     {
-        await _environmentVerificationTask;
-        return await _httpClient.GetAsync(requestUri);
+        return await SendWithAutoRecoveryAsync(
+            client => client.SendGetRawAsync(requestUri),
+            requestUri);
     }
 
     /// <summary>
@@ -189,8 +238,7 @@ public class HttpClientWithCookieManagement : IDisposable
     {
         try
         {
-            await _environmentVerificationTask;
-            using var response = await _httpClient.GetAsync(requestUri);
+            using var response = await GetAsync(requestUri);
             var responseBytes = await response.Content.ReadAsByteArrayAsync();
             var contentType = response.Content.Headers.ContentType?.ToString() ?? "未提供";
 
@@ -258,8 +306,14 @@ public class HttpClientWithCookieManagement : IDisposable
     /// </summary>
     public async Task<HttpResponseMessage> PostAsync(string requestUri, HttpContent content)
     {
-        await _environmentVerificationTask;
-        return await _httpClient.PostAsync(requestUri, content);
+        var contentBytes = await content.ReadAsByteArrayAsync();
+        var contentHeaders = content.Headers.ToDictionary(header => header.Key, header => header.Value.ToArray());
+
+        await EnsureSessionReviewedAsync();
+
+        return await SendWithAutoRecoveryAsync(
+            client => client.SendPostRawAsync(requestUri, CreateContent(contentBytes, contentHeaders)),
+            requestUri);
     }
 
     /// <summary>
@@ -267,8 +321,24 @@ public class HttpClientWithCookieManagement : IDisposable
     /// </summary>
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request)
     {
-        await _environmentVerificationTask;
-        return await _httpClient.SendAsync(request);
+        var contentBytes = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync();
+        var requestHeaders = request.Headers.ToDictionary(header => header.Key, header => header.Value.ToArray());
+        var contentHeaders = request.Content?.Headers
+            .ToDictionary(header => header.Key, header => header.Value.ToArray());
+
+        await EnsureSessionReviewedAsync();
+
+        return await SendWithAutoRecoveryAsync(client =>
+        {
+            var retryRequest = new HttpRequestMessage(request.Method, request.RequestUri);
+            foreach (var header in requestHeaders)
+                retryRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
+
+            if (contentBytes != null)
+                retryRequest.Content = CreateContent(contentBytes, contentHeaders);
+
+            return client.SendRequestRawAsync(retryRequest);
+        }, request.RequestUri?.ToString());
     }
 
     /// <summary>
@@ -276,8 +346,277 @@ public class HttpClientWithCookieManagement : IDisposable
     /// </summary>
     public async Task<HttpResponseMessage> HeadAsync(string requestUri)
     {
+        return await SendWithAutoRecoveryAsync(client => client.SendHeadRawAsync(requestUri), requestUri);
+    }
+
+    private async Task<HttpResponseMessage> SendWithAutoRecoveryAsync(
+        Func<HttpClientWithCookieManagement, Task<HttpResponseMessage>> send,
+        string? targetUrl = null)
+    {
+        var response = await send(this);
+        var responseBytes = await ReadAndRestoreContentAsync(response);
+
+        if (IsAccessChallengeResponse(responseBytes) &&
+            !HttpClientManager.IsAutoRecoverySuppressed)
+        {
+            Debug.WriteLine("⚠️ 检测到 JavaScript 环境校验页，开始刷新访问校验");
+            var accessReviewPassed = await TryAccessReviewAsync();
+            if (accessReviewPassed)
+            {
+                response.Dispose();
+                Debug.WriteLine("🔁 访问校验刷新成功，重试原请求");
+                var accessReviewResponse = await send(HttpClientManager.Instance);
+                await ReadAndRestoreContentAsync(accessReviewResponse);
+                return accessReviewResponse;
+            }
+
+            Debug.WriteLine("❌ 访问校验刷新失败，继续执行其他会话恢复逻辑");
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable &&
+            !HttpClientManager.IsAutoRecoverySuppressed)
+        {
+            Debug.WriteLine("⚠️ 请求返回 503 全局人机验证，开始自动重新认证");
+            var reauthenticated = await TryReauthenticateAsync();
+            if (reauthenticated)
+            {
+                response.Dispose();
+                Debug.WriteLine("🔁 自动重新认证成功，重试原请求");
+                var reauthenticatedResponse = await send(HttpClientManager.Instance);
+                await ReadAndRestoreContentAsync(reauthenticatedResponse);
+                return reauthenticatedResponse;
+            }
+
+            Debug.WriteLine("❌ 自动重新认证失败，不再重试原请求");
+            return response;
+        }
+
+        if (!IsAccessChallengeResponse(responseBytes) &&
+            !SessionReviewHandler.IsVerificationPage(Encoding.UTF8.GetString(responseBytes)))
+        {
+            return response;
+        }
+
+        var html = Encoding.UTF8.GetString(responseBytes);
+        if (!await EnsureSessionReviewedAsync(html, targetUrl))
+        {
+            Debug.WriteLine("⚠️ 会话滑块验证失败，不再重试原请求");
+            return await CreateResponseWithContentAsync(response, responseBytes);
+        }
+
+        response.Dispose();
+        var retryResponse = await send(HttpClientManager.Instance);
+        await ReadAndRestoreContentAsync(retryResponse);
+        return retryResponse;
+    }
+
+    private async Task<bool> EnsureSessionReviewedAsync(string? verificationHtml = null, string? targetUrl = null)
+    {
+        if (HasSessionReviewCookie())
+            return true;
+
+        await _sessionReviewLock.WaitAsync();
+        try
+        {
+            if (HasSessionReviewCookie())
+                return true;
+
+            if (!string.IsNullOrWhiteSpace(verificationHtml) && !string.IsNullOrWhiteSpace(targetUrl))
+                return await SessionReviewHandler.TryPassAsync(
+                    _httpClient,
+                    verificationHtml,
+                    targetUrl);
+
+            using var response = await _httpClient.GetAsync("https://bbs.pcbeta.com/forum.php?inajax=1");
+            var html = await response.Content.ReadAsStringAsync();
+            if (SessionReviewHandler.IsVerificationPage(html))
+            {
+                return await SessionReviewHandler.TryPassAsync(
+                    _httpClient,
+                    html,
+                    "https://bbs.pcbeta.com/forum.php?inajax=1");
+            }
+
+            return HasSessionReviewCookie();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 会话滑块验证异常: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            _sessionReviewLock.Release();
+        }
+    }
+
+    private bool HasSessionReviewCookie()
+    {
+        const string cookieUrl = "https://pcbeta.com/";
+        return SessionReviewHandler.GetCookie(
+                   _handler.CookieContainer,
+                   cookieUrl,
+                   SessionReviewHandler.SessionReviewCookieName) is not null;
+    }
+
+    private static bool IsHtmlResponse(HttpResponseMessage response, byte[] responseBytes)
+    {
+        var contentType = response.Content.Headers.ContentType?.MediaType;
+        if (string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(contentType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var previewLength = Math.Min(responseBytes.Length, 256);
+        if (previewLength == 0)
+            return false;
+
+        var preview = Encoding.UTF8.GetString(responseBytes, 0, previewLength).TrimStart();
+        return preview.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase) ||
+               preview.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 调用服务器访问验证接口，刷新验证 Cookie。
+    /// 此请求必须绕过 SendWithAutoRecoveryAsync，避免验证请求再次触发自动恢复。
+    /// </summary>
+    private async Task<bool> TryAccessReviewAsync()
+    {
+        try
+        {
+            using var reviewContent = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["action"] = "environment",
+                ["platform"] = "Win32",
+                ["webdriver"] = "0",
+                ["headless"] = "0",
+                ["cdp"] = "1"
+            });
+
+            using var reviewResponse = await _httpClient.PostAsync(AccessReviewUrl, reviewContent);
+            var reviewText = await reviewResponse.Content.ReadAsStringAsync();
+
+            if (!reviewResponse.IsSuccessStatusCode)
+            {
+                Debug.WriteLine($"⚠️ AccessReviewUrl 返回状态码 {(int)reviewResponse.StatusCode}");
+                return false;
+            }
+
+            var verifiedCookie = _handler.CookieContainer
+                .GetCookies(new Uri(AccessReviewUrl))
+                .Cast<System.Net.Cookie>()
+                .FirstOrDefault(cookie => cookie.Name == "access_env_verified");
+
+            var success = verifiedCookie != null ||
+                !IsAccessChallengeResponse(Encoding.UTF8.GetBytes(reviewText));
+
+            Debug.WriteLine(success
+                ? "✅ AccessReviewUrl 调用完成，准备重试原请求"
+                : "⚠️ AccessReviewUrl 调用后仍未通过访问验证");
+            return success;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ AccessReviewUrl 调用异常: {ex.Message}");
+            return false;
+        }
+    }
+
+    private async Task<bool> TryReauthenticateAsync()
+    {
+        await HttpClientManager.GetReauthenticationLock().WaitAsync();
+        try
+        {
+            var passwordService = new PasswordSecurityService();
+            var username = await passwordService.GetLastUsernameAsync();
+            if (string.IsNullOrWhiteSpace(username))
+                return false;
+
+            var password = await passwordService.GetPasswordAsync(username);
+            if (string.IsNullOrWhiteSpace(password))
+                return false;
+
+            var questionId = await passwordService.GetSecurityQuestionIdAsync(username);
+            var answer = await passwordService.GetSecurityAnswerAsync(username);
+            var apiService = new ApiService();
+
+            using (HttpClientManager.SuppressAutoRecovery())
+            {
+                await apiService.LogoutAsync();
+                await HttpClientManager.ResetHttpClientAsync();
+                var (success, _) = await apiService.LoginAsync(username, password, questionId, answer);
+                Debug.WriteLine(success ? "✅ 自动重新登录成功" : "❌ 自动重新登录失败");
+                return success;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 自动重新登录异常: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            HttpClientManager.GetReauthenticationLock().Release();
+        }
+    }
+
+    private static async Task<byte[]> ReadAndRestoreContentAsync(HttpResponseMessage response)
+    {
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        var headers = response.Content.Headers.ToDictionary(header => header.Key, header => header.Value.ToArray());
+        response.Content = CreateContent(bytes, headers);
+        return bytes;
+    }
+
+    private static bool IsAccessChallengeResponse(byte[] responseBytes)
+    {
+        var content = Encoding.UTF8.GetString(responseBytes);
+        return content.Contains("<!doctype html", StringComparison.OrdinalIgnoreCase) &&
+               content.Contains("请启用 JavaScript", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ByteArrayContent CreateContent(byte[] bytes, IDictionary<string, string[]>? headers = null)
+    {
+        var content = new ByteArrayContent(bytes);
+        if (headers != null)
+        {
+            foreach (var header in headers)
+                content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+        return content;
+    }
+
+    private static async Task<HttpResponseMessage> CreateResponseWithContentAsync(
+        HttpResponseMessage response, byte[] responseBytes)
+    {
+        response.Content = CreateContent(responseBytes);
+        await Task.CompletedTask;
+        return response;
+    }
+
+    private async Task<HttpResponseMessage> SendGetRawAsync(string requestUri)
+    {
         await _environmentVerificationTask;
-        var request = new HttpRequestMessage(HttpMethod.Head, requestUri);
+        return await _httpClient.GetAsync(requestUri);
+    }
+
+    private async Task<HttpResponseMessage> SendPostRawAsync(string requestUri, HttpContent content)
+    {
+        await _environmentVerificationTask;
+        return await _httpClient.PostAsync(requestUri, content);
+    }
+
+    private async Task<HttpResponseMessage> SendRequestRawAsync(HttpRequestMessage request)
+    {
+        await _environmentVerificationTask;
+        return await _httpClient.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> SendHeadRawAsync(string requestUri)
+    {
+        await _environmentVerificationTask;
+        using var request = new HttpRequestMessage(HttpMethod.Head, requestUri);
         return await _httpClient.SendAsync(request);
     }
 

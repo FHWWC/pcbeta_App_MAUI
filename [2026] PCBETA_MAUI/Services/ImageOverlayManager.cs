@@ -27,6 +27,9 @@ namespace PCBetaMAUI.Services
                         var overlayContainer = page.FindByName<ContentView>("OverlayImageContainer");
                         var closeBtn = page.FindByName<Button>("OverlayCloseButton");
                         var downloadBtn = page.FindByName<Button>("OverlayDownloadButton");
+                        var backToTopButton = page.FindByName<Button>("BackToTopButton");
+                        var refreshButton = page.FindByName<Button>("RefreshButton");
+                        var pageJumpButton = page.FindByName<Button>("PageJumpButton");
 
                         if (overlay == null || overlayContainer == null || closeBtn == null || downloadBtn == null)
                         {
@@ -39,6 +42,9 @@ namespace PCBetaMAUI.Services
 
                         overlayContainer.Content = zoomable;
                         overlay.IsVisible = true;
+                        SetNavigationButtonsVisibility(refreshButton, pageJumpButton, false);
+                        if (backToTopButton != null)
+                            backToTopButton.IsVisible = false;
                         _isShown = true;
                         _currentImageUrl = imageUrl;
 
@@ -76,6 +82,9 @@ namespace PCBetaMAUI.Services
                         var overlayContainer = page.FindByName<ContentView>("OverlayImageContainer");
                         var closeBtn = page.FindByName<Button>("OverlayCloseButton");
                         var downloadBtn = page.FindByName<Button>("OverlayDownloadButton");
+                        var backToTopButton = page.FindByName<Button>("BackToTopButton");
+                        var refreshButton = page.FindByName<Button>("RefreshButton");
+                        var pageJumpButton = page.FindByName<Button>("PageJumpButton");
 
                         if (overlay == null || overlayContainer == null || closeBtn == null || downloadBtn == null)
                         {
@@ -96,6 +105,9 @@ namespace PCBetaMAUI.Services
                         }
 
                         overlay.IsVisible = true;
+                        SetNavigationButtonsVisibility(refreshButton, pageJumpButton, false);
+                        if (backToTopButton != null)
+                            backToTopButton.IsVisible = false;
                         _isShown = true;
                         _currentImageUrl = gifUrl;
 
@@ -161,11 +173,20 @@ namespace PCBetaMAUI.Services
                         var overlayContainer = page.FindByName<ContentView>("OverlayImageContainer");
                         var closeBtn = page.FindByName<Button>("OverlayCloseButton");
                         var downloadBtn = page.FindByName<Button>("OverlayDownloadButton");
+                        var backToTopButton = page.FindByName<Button>("BackToTopButton");
+                        var refreshButton = page.FindByName<Button>("RefreshButton");
+                        var pageJumpButton = page.FindByName<Button>("PageJumpButton");
 
                         if (overlay == null || overlayContainer == null || closeBtn == null || downloadBtn == null)
                             return;
 
                         overlay.IsVisible = false;
+                        SetNavigationButtonsVisibility(refreshButton, pageJumpButton, true);
+                        if (backToTopButton != null)
+                        {
+                            var mainScrollView = page.FindByName<ScrollView>("MainScrollView");
+                            backToTopButton.IsVisible = mainScrollView?.ScrollY > 0.5;
+                        }
                         if (overlayContainer != null)
                         {
                             overlayContainer.Content = null;
@@ -186,6 +207,18 @@ namespace PCBetaMAUI.Services
             {
                 Debug.WriteLine($"❌ ImageOverlayManager Hide BeginInvoke 错误: {ex.Message}");
             }
+        }
+
+        private static void SetNavigationButtonsVisibility(
+            Button? refreshButton,
+            Button? pageJumpButton,
+            bool isVisible)
+        {
+            if (refreshButton != null)
+                refreshButton.IsVisible = isVisible && DeviceInfo.Platform != DevicePlatform.Android;
+
+            if (pageJumpButton != null)
+                pageJumpButton.IsVisible = isVisible;
         }
 
         private static Page GetCurrentPage()

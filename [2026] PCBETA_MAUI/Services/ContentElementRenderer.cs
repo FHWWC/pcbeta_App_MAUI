@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.ApplicationModel;
 using CommunityToolkit.Maui.Views;
 using PCBetaMAUI.Controls;
@@ -7,6 +8,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.RegularExpressions;
+#if ANDROID
+using AndroidTextView = Android.Widget.TextView;
+using AndroidActionMode = Android.Views.ActionMode;
+using AndroidMenu = Android.Views.IMenu;
+using AndroidMenuItem = Android.Views.IMenuItem;
+#endif
 
 namespace PCBetaMAUI.Services;
 
@@ -46,6 +53,7 @@ public static class ContentElementRenderer
                     groupElementIndices[groupId].Add(i);
                 }
             }
+
         }
 
         // 追踪已渲染的分组
@@ -62,25 +70,84 @@ public static class ContentElementRenderer
             if (element.HorizontalGroupId != null && !renderedGroups.Contains(element.HorizontalGroupId))
             {
                 Debug.WriteLine($"✅ 创建新的横向容器，分组ID={element.HorizontalGroupId}");
-                // 创建新的横向容器并添加该分组的所有文本元素
-                currentHorizontalLayout = new HorizontalStackLayout
-                {
-                    Spacing = 5,
-                    Margin = new Thickness(0, 5),
-                    VerticalOptions = LayoutOptions.Center
-                };
-                container.Add(currentHorizontalLayout);
+                var groupElements = groupElementIndices[element.HorizontalGroupId]
+                    .OrderBy(x => x)
+                    .Select(x => elements[x])
+                    .ToList();
 
-                // 添加该分组中的所有文本元素
-                foreach (var groupElementIndex in groupElementIndices[element.HorizontalGroupId].OrderBy(x => x))
+                // 附件 Logo 和附件信息改为上下排列，避免 Logo 位于附件框左侧
+                if (groupElements.Any(groupElement => groupElement.Type == ContentElementType.Image) &&
+                    groupElements.Any(groupElement => groupElement.Type == ContentElementType.Attachment))
                 {
-                    var groupElement = elements[groupElementIndex];
-                    Debug.WriteLine($"  └─ 添加分组内的元素 {groupElementIndex}: {groupElement.FileName}");
-                    //  修复：传入 referer 参数并传入滚动容器及虚拟化标识
-                    var view = ConvertElementToView(groupElement, isHorizontal: true, referer, ownerScrollView, enableImageVirtualization);
-                    if (view != null)
+                    var attachmentGroupGrid = new Grid
                     {
-                        currentHorizontalLayout.Add(view);
+                        RowSpacing = 5,
+                        Margin = new Thickness(0, 5),
+                        HorizontalOptions = LayoutOptions.Fill,
+                    };
+
+                    for (int row = 0; row < groupElements.Count; row++)
+                    {
+                        attachmentGroupGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                        var groupElement = groupElements[row];
+                        Debug.WriteLine($"  └─ 添加附件分组内的元素 {row}: {groupElement.FileName}");
+                        var view = ConvertElementToView(groupElement, isHorizontal: false, referer, ownerScrollView, enableImageVirtualization);
+                        if (view != null)
+                        {
+                            if (groupElement.Type == ContentElementType.Image)
+                            {
+                                view.HorizontalOptions = LayoutOptions.Start;
+                                const double logoHeight = 35;
+                                var logoWidth = groupElement.ImageWidth > 0 && groupElement.ImageHeight > 0
+                                    ? Math.Min(300, Math.Max(1, logoHeight * groupElement.ImageWidth / groupElement.ImageHeight))
+                                    : logoHeight;
+
+                                if (view is VirtualizingImageView virtualizingImageView)
+                                {
+                                    virtualizingImageView.ConfigureLogoLayout(logoWidth, logoHeight);
+                                }
+                                else if (view is Image image)
+                                {
+                                    image.Aspect = Aspect.AspectFit;
+                                    image.WidthRequest = logoWidth;
+                                    image.HeightRequest = logoHeight;
+                                }
+                                else
+                                {
+                                    view.WidthRequest = logoWidth;
+                                    view.HeightRequest = logoHeight;
+                                }
+                            }
+
+                            Grid.SetRow(view, row);
+                            attachmentGroupGrid.Add(view);
+                        }
+                    }
+
+                    container.Add(attachmentGroupGrid);
+                }
+                else
+                {
+                    // 创建新的横向容器并添加该分组的所有文本元素
+                    currentHorizontalLayout = new HorizontalStackLayout
+                    {
+                        Spacing = 5,
+                        Margin = new Thickness(0, 5),
+                        VerticalOptions = LayoutOptions.Center
+                    };
+                    container.Add(currentHorizontalLayout);
+
+                    // 添加该分组中的所有文本元素
+                    foreach (var groupElementIndex in groupElementIndices[element.HorizontalGroupId].OrderBy(x => x))
+                    {
+                        var groupElement = elements[groupElementIndex];
+                        Debug.WriteLine($"  └─ 添加分组内的元素 {groupElementIndex}: {groupElement.FileName}");
+                        //  修复：传入 referer 参数并传入滚动容器及虚拟化标识
+                        var view = ConvertElementToView(groupElement, isHorizontal: true, referer, ownerScrollView, enableImageVirtualization);
+                        if (view != null)
+                        {
+                            currentHorizontalLayout.Add(view);
+                        }
                     }
                 }
 
@@ -103,7 +170,112 @@ public static class ContentElementRenderer
                 Debug.WriteLine($"⏭️ 跳过已渲染的分组ID={element.HorizontalGroupId}");
             }
         }
+
+#if ANDROID
+        EnableAndroidTextSelection(container);
+#endif
     }
+
+#if ANDROID
+    private static void EnableAndroidTextSelection(Element element)
+    {
+        if (element is Label label)
+        {
+            void EnableNativeSelection(object? sender, EventArgs args)
+            {
+                if (label.Handler?.PlatformView is AndroidTextView textView)
+                {
+                    textView.SetTextIsSelectable(true);
+                    textView.Focusable = true;
+                    textView.FocusableInTouchMode = true;
+                    textView.LongClickable = true;
+                    textView.CustomSelectionActionModeCallback = new ClearFocusAfterSelectionCallback(textView);
+                }
+            }
+
+            label.HandlerChanged -= EnableNativeSelection;
+            label.HandlerChanged += EnableNativeSelection;
+            EnableNativeSelection(label, EventArgs.Empty);
+            return;
+        }
+
+        if (element is Layout layout)
+        {
+            foreach (var child in layout.Children)
+            {
+                if (child is Element childElement)
+                    EnableAndroidTextSelection(childElement);
+            }
+        }
+
+        if (element is Border border && border.Content is Element borderContent)
+            EnableAndroidTextSelection(borderContent);
+
+        if (element is ContentView contentView && contentView.Content is Element content)
+            EnableAndroidTextSelection(content);
+
+        if (element is Microsoft.Maui.Controls.ScrollView scrollView && scrollView.Content is Element scrollContent)
+            EnableAndroidTextSelection(scrollContent);
+    }
+
+    public static void ClearAndroidTextSelection(Element element)
+    {
+        if (element is Label label && label.Handler?.PlatformView is AndroidTextView labelTextView)
+        {
+            var editableText = labelTextView.EditableText;
+            if (editableText != null && labelTextView.HasSelection)
+                Android.Text.Selection.RemoveSelection(editableText);
+
+            labelTextView.ClearFocus();
+            if (editableText != null)
+                labelTextView.ClearComposingText();
+        }
+
+        if (element is Layout layout)
+        {
+            foreach (var child in layout.Children)
+            {
+                if (child is Element childElement)
+                    ClearAndroidTextSelection(childElement);
+            }
+        }
+
+        if (element is Border border && border.Content is Element borderContent)
+            ClearAndroidTextSelection(borderContent);
+
+        if (element is ContentView contentView && contentView.Content is Element content)
+            ClearAndroidTextSelection(content);
+
+        if (element is Microsoft.Maui.Controls.ScrollView scrollView && scrollView.Content is Element scrollContent)
+            ClearAndroidTextSelection(scrollContent);
+    }
+
+    private sealed class ClearFocusAfterSelectionCallback : Java.Lang.Object, AndroidActionMode.ICallback
+    {
+        private readonly AndroidTextView _textView;
+
+        public ClearFocusAfterSelectionCallback(AndroidTextView textView)
+        {
+            _textView = textView;
+        }
+
+        public bool OnCreateActionMode(AndroidActionMode mode, AndroidMenu menu) => true;
+
+        public bool OnPrepareActionMode(AndroidActionMode mode, AndroidMenu menu) => false;
+
+        public bool OnActionItemClicked(AndroidActionMode mode, AndroidMenuItem item) => false;
+
+        public void OnDestroyActionMode(AndroidActionMode mode)
+        {
+            _textView.Post(() =>
+            {
+                if (_textView.IsFocused)
+                    _textView.ClearFocus();
+            });
+        }
+    }
+
+#endif
 
     /// <summary>
     /// 将单个 ContentElement 转换为对应的 View
@@ -127,6 +299,7 @@ public static class ContentElementRenderer
             ContentElementType.TableCell => CreateTableCell(element, referer),
             ContentElementType.LineBreak => CreateLineBreak(),
             ContentElementType.Separator => CreateSeparator(),
+            ContentElementType.Locked => CreateLockedPanel(element),
             _ => null
         };
     }
@@ -336,10 +509,45 @@ public static class ContentElementRenderer
                 }
             };
             image.GestureRecognizers.Add(tapGesture);
-
+            var base64Title = new Label
+            {
+                Text = "Base64 图片",
+                FontSize = 14,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                    ? Color.FromArgb("#FFD166")
+                    : Color.FromArgb("#8A5A00")
+            };
                 // 如果启用了图片虚拟化并且提供了滚动容器，则创建一个占位容器用于按需显示/隐藏图片，且不改变布局高度
                 if (enableImageVirtualization && ownerScrollView != null)
                 {
+                    if (element.IsBase64Image)
+                    {
+                        var base64Panel = new Border
+                        {
+                            Padding = new Thickness(10, 8),
+                            Margin = new Thickness(0, 5),
+                            Stroke = Color.FromArgb("#E6B566"),
+                            StrokeThickness = 1,
+                            StrokeShape = new RoundRectangle { CornerRadius = 5 },
+                            BackgroundColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                                ? Color.FromArgb("#3A321E")
+                                : Color.FromArgb("#FFF8E1"),
+                            Content = new VerticalStackLayout
+                            {
+                                Spacing = 4,
+                                Children =
+                                {
+                                    base64Title,
+                                    image,
+                                    CreateBase64DownloadButton(element)
+                                }
+                            }
+                        };
+                        _ = LoadImageAsync(image, element.Url);
+                        return base64Panel;
+                    }
+
                     // 使用已知图片高度（如果有）作为保留高度，否则使用默认值
                     double reservedHeight = element.ImageHeight > 0 ? element.ImageHeight : 200;
                     _ = LoadImageAsync(image, element.Url);
@@ -347,6 +555,31 @@ public static class ContentElementRenderer
                 }
 
                 _ = LoadImageAsync(image, element.Url);
+                if (element.IsBase64Image)
+                {
+                    return new Border
+                    {
+                        Padding = new Thickness(10, 8),
+                        Margin = new Thickness(0, 5),
+                        Stroke = Color.FromArgb("#E6B566"),
+                        StrokeThickness = 1,
+                        StrokeShape = new RoundRectangle { CornerRadius = 5 },
+                        BackgroundColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                            ? Color.FromArgb("#3A321E")
+                            : Color.FromArgb("#FFF8E1"),
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 4,
+                            Children =
+                            {
+                                base64Title,
+                                image,
+                                CreateBase64DownloadButton(element)
+                            }
+                        }
+                    };
+                }
+
                 return image;
             }
             catch (Exception ex)
@@ -356,23 +589,38 @@ public static class ContentElementRenderer
             }
         }
 
+    private static Button CreateBase64DownloadButton(ContentElement element)
+    {
+        var button = new Button
+        {
+            Text = "下载图片",
+            FontSize = 12,
+            Padding = new Thickness(12, 5),
+            HorizontalOptions = LayoutOptions.Start,
+            BackgroundColor = Color.FromArgb("#D2691E"),
+            TextColor = Colors.White
+        };
+
+        button.Clicked += async (_, _) =>
+            await OnAttachmentDownloadClicked(element.Url, element.FileName);
+        return button;
+    }
+
     private static async Task LoadImageAsync(Image image, string imageUrl)
     {
         try
         {
             Debug.WriteLine($"🖼️ 开始下载帖子图片/表情: {imageUrl}");
-            var imageBytes = await HttpClientManager.Instance.GetByteArrayAsync(imageUrl);
-            Debug.WriteLine($"🖼️ 帖子图片/表情下载完成: {imageUrl}, 长度={imageBytes.Length} bytes, 文件头={GetImageSignature(imageBytes)}");
-            if (imageBytes.Length == 0)
+            var imageSource = await ImageDataLoader.LoadAsync(imageUrl);
+            if (imageSource == null)
             {
-                Debug.WriteLine($"⚠️ 图片响应为空: {imageUrl}");
+                Debug.WriteLine($"⚠️ 图片加载结果为空: {imageUrl}");
                 return;
             }
 
             await MainThread.InvokeOnMainThreadAsync(() =>
             {
-                image.Source = ImageSource.FromStream(() =>
-                    new System.IO.MemoryStream(imageBytes, writable: false));
+                image.Source = imageSource;
             });
         }
         catch (Exception ex)
@@ -382,17 +630,6 @@ public static class ContentElementRenderer
             Debug.WriteLine($"   异常信息: {ex.Message}");
             Debug.WriteLine($"   InnerException: {ex.InnerException?.Message ?? "无"}");
         }
-    }
-
-    private static string GetImageSignature(byte[] imageBytes)
-    {
-        if (imageBytes.Length == 0)
-        {
-            return "<空>";
-        }
-
-        var length = Math.Min(imageBytes.Length, 12);
-        return string.Join(" ", imageBytes.Take(length).Select(value => value.ToString("X2")));
     }
 
     /// <summary>
@@ -437,6 +674,17 @@ public static class ContentElementRenderer
                 await Task.Delay(60);
                 CheckVisibility();
             });
+        }
+
+        public void ConfigureLogoLayout(double width, double height)
+        {
+            WidthRequest = width;
+            HeightRequest = height;
+            _image.Aspect = Aspect.AspectFit;
+            _image.WidthRequest = width;
+            _image.HeightRequest = height;
+            _placeholder.WidthRequest = width;
+            _placeholder.HeightRequest = height;
         }
 
         private void OwnerScrollView_Scrolled(object? sender, ScrolledEventArgs e)
@@ -541,38 +789,77 @@ public static class ContentElementRenderer
     private static View CreateAttachmentButton(ContentElement element, string? referer = null)
     {
         var isDarkMode = Application.Current?.RequestedTheme == AppTheme.Dark;
+        var attachmentPanel = new Border
+        {
+            Stroke =Color.FromArgb("#E0E0E0"),
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 15 },
+            Margin = new Thickness(0),
+            BackgroundColor = isDarkMode ? Color.FromArgb("#2D2D2D") : Color.FromArgb("#F0F0F0")
+        };
+
         var attachmentContainer = new VerticalStackLayout
         {
-            Margin = new Thickness(0, 10),
             Padding = new Thickness(12),
-            BackgroundColor = isDarkMode ? Color.FromArgb("#2D2D2D") : Color.FromArgb("#F0F0F0"),
             Spacing = 8
         };
 
         // 第一行：文件名 + 下载/购买按钮
         var headerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitionCollection { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnDefinitions = new ColumnDefinitionCollection { new ColumnDefinition(GridLength.Star), new ColumnDefinition(new GridLength(100)) },
+            RowDefinitions = new RowDefinitionCollection { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) },
             ColumnSpacing = 10,
             RowSpacing = 0,
         };
 
         // 文件名图标和文本
-        var fileName = new Label
+        var fileName = new Grid
         {
-            Text = $"📎 {element.FileName ?? "附件"}",
-            FontSize = 14,
-            FontAttributes = FontAttributes.Bold,
+            ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star)
+            },
+            ColumnSpacing = 5,
+            HorizontalOptions = LayoutOptions.FillAndExpand,
+            VerticalOptions = LayoutOptions.Center,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        var fileNameIcon = new Label
+        {
+            Text = "\uE723",
+            FontFamily = "Segoe Fluent Icons",
+            FontSize = 16,
             VerticalOptions = LayoutOptions.Center,
             TextColor = isDarkMode ? Colors.White : Colors.Black,
         };
-        headerGrid.Add(fileName, 0, 0);
+        Grid.SetColumn(fileNameIcon, 0);
+        fileName.Add(fileNameIcon);
+
+        var fileNameText = new Label
+        {
+            Text = element.FileName ?? "附件",
+            FontSize = 14,
+            FontAttributes = FontAttributes.Bold,
+            MaxLines = 2,
+            LineBreakMode = LineBreakMode.TailTruncation,
+            HorizontalOptions = LayoutOptions.FillAndExpand,
+            VerticalOptions = LayoutOptions.Center,
+            TextColor = isDarkMode ? Colors.White : Colors.Black,
+        };
+        Grid.SetColumn(fileNameText, 1);
+        fileName.Add(fileNameText);
+
+        Grid.SetColumn(fileName, 0);
+        Grid.SetRow(fileName, 0);
+        headerGrid.Add(fileName);
 
         // 检查是否为付费附件
         var isPaidAttachment = element.SalePrice.HasValue && element.SalePrice.Value > 0;
 
         // 按钮文本和颜色
-        var buttonText = isPaidAttachment ? $"购买({element.SalePrice})" : string.Empty;
+        var buttonText = isPaidAttachment ? $"购买 ({element.SalePrice} PB币) " : string.Empty;
         var buttonColor = isPaidAttachment ? Color.FromArgb("#FF9800") : Colors.DodgerBlue; // 购买按钮用橙色
 
         var actionButton = new Button
@@ -587,7 +874,7 @@ public static class ContentElementRenderer
             },
             BackgroundColor = buttonColor,
             TextColor = Colors.White,
-            Padding = new Thickness(15, 5),
+            Padding = new Thickness(0),
             FontSize = 11,
             CornerRadius = 5,
             WidthRequest = isPaidAttachment ? 85 : 50,
@@ -659,69 +946,91 @@ public static class ContentElementRenderer
             }
         };
 
-        headerGrid.Add(buttonContainer, 1, 0);
-
-        attachmentContainer.Add(headerGrid);
+        Grid.SetColumn(buttonContainer, 1);
+        Grid.SetRow(buttonContainer, 0);
+        Grid.SetRowSpan(buttonContainer, 2);
+        buttonContainer.HorizontalOptions = LayoutOptions.Center;
+        headerGrid.Add(buttonContainer);
 
         // 第二行：文件大小 + 下载次数 + 售价信息
-        var infoStack = new HorizontalStackLayout
+        var infoStack = new VerticalStackLayout
         {
-            Spacing = 15,
+            Spacing=5,
             Padding = new Thickness(0),
         };
 
+        HorizontalStackLayout CreateInfoItem(string glyph, string text, Color textColor, double fontSize = 12, FontAttributes fontAttributes = FontAttributes.None)
+        {
+            var item = new HorizontalStackLayout
+            {
+                Spacing = 4,
+                Padding = new Thickness(0),
+                VerticalOptions = LayoutOptions.Center,
+            };
+            item.Add(new Label
+            {
+                Text = glyph,
+                FontFamily = "Segoe Fluent Icons",
+                FontSize = fontSize,
+                TextColor = textColor,
+                VerticalOptions = LayoutOptions.Center,
+            });
+            item.Add(new Label
+            {
+                Text = text,
+                FontSize = fontSize,
+                FontAttributes = fontAttributes,
+                TextColor = textColor,
+                MaxLines = 1,
+                LineBreakMode = LineBreakMode.TailTruncation,
+                HorizontalOptions = LayoutOptions.FillAndExpand,
+                VerticalOptions = LayoutOptions.Center,
+            });
+            return item;
+        }
+
         if (!string.IsNullOrEmpty(element.FileSize))
         {
-            var fileSizeLabel = new Label
-            {
-                Text = $"💾 {element.FileSize}",
-                FontSize = 12,
-                TextColor = isDarkMode ? Color.FromArgb("#B0B0B0") : Colors.DarkGray,
-            };
-            infoStack.Add(fileSizeLabel);
+            infoStack.Add(CreateInfoItem("\uE8A5", element.FileSize,
+                isDarkMode ? Color.FromArgb("#B0B0B0") : Colors.Gray, fontSize: 14));
         }
 
         if (element.DownloadCount.HasValue && element.DownloadCount.Value > 0)
         {
-            var downloadCountLabel = new Label
-            {
-                Text = $"⬇️ {element.DownloadCount}",
-                FontSize = 12,
-                TextColor = isDarkMode ? Color.FromArgb("#B0B0B0") : Colors.DarkGray,
-            };
-            infoStack.Add(downloadCountLabel);
+            infoStack.Add(CreateInfoItem("\uE896", $"{element.DownloadCount} 次",
+                isDarkMode ? Color.FromArgb("#B0B0B0") : Colors.Gray, fontSize: 14));
         }
 
         if (isPaidAttachment)
         {
-            var priceLabel = new Label
-            {
-                Text = $"💰 售价: {element.SalePrice} PB币",
-                FontSize = 12,
-                TextColor = Color.FromArgb("#FF9800"),
-                FontAttributes = FontAttributes.Bold,
-            };
-            infoStack.Add(priceLabel);
+            infoStack.Add(CreateInfoItem("\uE7B8", $"售价: {element.SalePrice} PB币",
+                isDarkMode ? Color.FromArgb("#808080") : Colors.Gray, fontAttributes: FontAttributes.Bold, fontSize: 14));
+        }
+
+        if (!string.IsNullOrEmpty(element.UploadTime))
+        {
+            infoStack.Add(CreateInfoItem("\uE787", $"{element.UploadTime} 上传",
+                isDarkMode ? Color.FromArgb("#808080") : Colors.Gray, fontSize: 14));
+        }
+
+        if (!string.IsNullOrWhiteSpace(element.Description))
+        {
+            infoStack.Add(CreateInfoItem("\uEF60", element.Description,
+                isDarkMode ? Color.FromArgb("#B0B0B0") : Colors.Gray, fontSize: 14));
         }
 
         if (infoStack.Children.Count > 0)
         {
-            attachmentContainer.Add(infoStack);
+            Grid.SetColumn(infoStack, 0);
+            Grid.SetRow(infoStack, 1);
+            headerGrid.Add(infoStack);
         }
 
-        // 第三行：上传时间
-        if (!string.IsNullOrEmpty(element.UploadTime))
-        {
-            var uploadTimeLabel = new Label
-            {
-                Text = $"⏰ {element.UploadTime}",
-                FontSize = 11,
-                TextColor = isDarkMode ? Color.FromArgb("#808080") : Colors.Gray,
-            };
-            attachmentContainer.Add(uploadTimeLabel);
-        }
+        attachmentContainer.Add(headerGrid);
 
-        return attachmentContainer;
+        attachmentPanel.Content=attachmentContainer;
+
+        return attachmentPanel;
     }
 
     /// <summary>
@@ -773,6 +1082,33 @@ public static class ContentElementRenderer
     }
 
     /// <summary>
+    /// 创建内容被锁定时显示的提示面板。
+    /// </summary>
+    private static View CreateLockedPanel(ContentElement element)
+    {
+        return new Border
+        {
+            Padding = new Thickness(10, 8),
+            Margin = new Thickness(0, 5),
+            Stroke = Color.FromArgb("#E6B566"),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 5 },
+            BackgroundColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                ? Color.FromArgb("#3A321E")
+                : Color.FromArgb("#FFF8E1"),
+            Content = new Label
+            {
+                Text = element.Text ?? string.Empty,
+                FontSize = 12,
+                LineBreakMode = LineBreakMode.WordWrap,
+                TextColor = Application.Current?.RequestedTheme == AppTheme.Dark
+                    ? Color.FromArgb("#FFD166")
+                    : Color.FromArgb("#8A5A00")
+            }
+        };
+    }
+
+    /// <summary>
     /// 创建代码块
     ///  新增：支持暗色模式
     /// </summary>
@@ -819,6 +1155,7 @@ public static class ContentElementRenderer
             Spacing = 0,
             Padding = new Thickness(0),
             Margin = new Thickness(0, isHorizontal ? 0 : 10),
+            //BackgroundColor = isDarkMode ? Colors.LightGray: Colors.Gray
         };
 
         //  修复：显示 Title（如果有）- 包含引用者和时间信息
@@ -826,13 +1163,13 @@ public static class ContentElementRenderer
         {
             var titleLabel = new Label
             {
-                Text = element.Title,
-                FontSize = isHorizontal ? 9 : 11,
+                Text = "[引用]  "+element.Title,
+                FontSize = isHorizontal ? 10 : 12,
                 FontAttributes = FontAttributes.Bold,
-                TextColor = Color.FromArgb("#666666"),
+                TextColor =  isDarkMode ? Color.FromArgb("#7FA3FF") : Color.FromArgb("#4C6EF5"),
                 LineBreakMode = LineBreakMode.WordWrap,
                 Padding = new Thickness(isHorizontal ? 6 : 12, 8, isHorizontal ? 6 : 12, 4),
-                BackgroundColor = isDarkMode ? Color.FromArgb("#2D2D2D") : Color.FromArgb("#F0F0F0"),
+                BackgroundColor = isDarkMode ? Color.FromArgb("#334155") : Color.FromArgb("#f2f2f2")
             };
 
             outerContainer.Add(titleLabel);
@@ -855,10 +1192,11 @@ public static class ContentElementRenderer
         grid.Add(border, 0, 0);
 
         // 引用内容
-        var content = new Frame
+        var content = new Border
         {
-            BorderColor = Color.FromArgb("#E0E0E0"),
-            CornerRadius = 0,
+            Stroke =Color.FromArgb("#E0E0E0"),
+            StrokeThickness = 0,
+            //StrokeShape = new RoundRectangle { CornerRadius = 5 },
             Padding = new Thickness(isHorizontal ? 6 : 12),
             Margin = new Thickness(0),
             BackgroundColor = isDarkMode ? Color.FromArgb("#1E1E1E") : Color.FromArgb("#F9F9F9"),
@@ -1075,6 +1413,8 @@ public static class ContentElementRenderer
                 if (columnIndex >= columnCount)
                     break;
 
+                var columnSpan = Math.Clamp(cellElement.ColumnSpan, 1, columnCount - columnIndex);
+
                 // 为每个单元格创建容器
                 var cellFrame = new Frame
                 {
@@ -1103,7 +1443,8 @@ public static class ContentElementRenderer
 
                 cellFrame.Content = cellContent;
                 grid.Add(cellFrame, columnIndex, 0);
-                columnIndex++;
+                Grid.SetColumnSpan(cellFrame, columnSpan);
+                columnIndex += columnSpan;
             }
         }
 

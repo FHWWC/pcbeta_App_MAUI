@@ -79,10 +79,24 @@ public partial class XmlParsingService
                     // 5. 提取通知文本内容
                     var noticeText = ExtractNoticeText(noticeContent);
 
+                    // 补充提取 summary，确保带有回复摘要的通知显示完整内容
+                    var summaryText = ExtractSummaryText(noticeContent);
+                    if (!string.IsNullOrEmpty(summaryText) &&
+                        !noticeText.Contains(summaryText, StringComparison.Ordinal))
+                    {
+                        noticeText = string.IsNullOrEmpty(noticeText)
+                            ? summaryText
+                            : $"{noticeText}\n{summaryText}";
+                    }
+
                     // 6. 从通知文本中提取 ThreadId 和 PostId
                     var (threadId, postId) = ExtractThreadInfoFromNotice(noticeContent);
 
                     var userName = ExtractUserName(noticeContent);
+                    if (IsSystemNotice(noticeContent))
+                    {
+                        userName = "系统通知";
+                    }
                     var threadTitle = ExtractTitle(noticeContent);
 
                     var notice = new NoticeInfo
@@ -128,13 +142,14 @@ public partial class XmlParsingService
             var avatarMatch = Regex.Match(noticeContent, @"<img\s+src=""([^""]+)""\s+(?:onerror|class)=", RegexOptions.IgnoreCase);
             if (avatarMatch.Success)
             {
-                var url = avatarMatch.Groups[1].Value;
-                // 如果URL不是完整的HTTP(S)，补全
-                if (!url.StartsWith("http"))
-                {
-                    url = "https:" + url;
-                }
-                return url;
+                return NormalizeNoticeImageUrl(avatarMatch.Groups[1].Value);
+            }
+
+            // 补充匹配属性顺序不同或包含 alt 属性的 img，例如系统通知头像
+            avatarMatch = Regex.Match(noticeContent, @"<img\b[^>]*\bsrc\s*=\s*""([^""]+)""[^>]*>", RegexOptions.IgnoreCase);
+            if (avatarMatch.Success)
+            {
+                return NormalizeNoticeImageUrl(avatarMatch.Groups[1].Value);
             }
 
             return string.Empty;
@@ -145,6 +160,32 @@ public partial class XmlParsingService
             return string.Empty;
         }
     }
+
+    private string NormalizeNoticeImageUrl(string url)
+    {
+        url = System.Net.WebUtility.HtmlDecode(url.Trim());
+
+        if (Uri.TryCreate(url, UriKind.Absolute, out var absoluteUri))
+        {
+            return absoluteUri.ToString();
+        }
+
+        if (url.StartsWith("//", StringComparison.Ordinal))
+        {
+            return "https:" + url;
+        }
+
+        return "https://bbs.pcbeta.com/" + url.TrimStart('/');
+    }
+
+    private bool IsSystemNotice(string noticeContent)
+    {
+        return Regex.IsMatch(
+            noticeContent,
+            @"<img\b[^>]*(?:\balt\s*=\s*""systempm""|\bsrc\s*=\s*""[^"" ]*systempm\.png[^"" ]*"")",
+            RegexOptions.IgnoreCase);
+    }
+
     private string ExtractUserName(string noticeContent)
     {
         try
@@ -172,6 +213,32 @@ public partial class XmlParsingService
         catch (Exception ex)
         {
             Debug.WriteLine($"⚠️ 提取用户名失败: {ex.Message}");
+            return string.Empty;
+        }
+    }
+
+    private string ExtractSummaryText(string noticeContent)
+    {
+        try
+        {
+            var summaryMatch = Regex.Match(
+                noticeContent,
+                @"<p\b[^>]*\bclass\s*=\s*""[^""]*\bsummary\b[^""]*""[^>]*>(.*?)</p>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+            if (!summaryMatch.Success)
+            {
+                return string.Empty;
+            }
+
+            var summaryText = Regex.Replace(summaryMatch.Groups[1].Value, @"<[^>]+>", string.Empty);
+            summaryText = System.Net.WebUtility.HtmlDecode(summaryText);
+            summaryText = Regex.Replace(summaryText, @"\s+", " ").Trim();
+            return summaryText;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"⚠️ 提取通知摘要失败: {ex.Message}");
             return string.Empty;
         }
     }
@@ -231,14 +298,25 @@ public partial class XmlParsingService
             {
                 var rawText = textMatch.Groups[1].Value;
 
+                // summary 是正文中的独立段落，移除标签前先插入换行，避免与前文连在一起
+                rawText = Regex.Replace(
+                    rawText,
+                    @"[ \t]*<p\b[^>]*\bclass\s*=\s*""[^""]*\bsummary\b[^""]*""[^>]*>",
+                    "\n",
+                    RegexOptions.IgnoreCase);
+
                 // 移除所有HTML标签
                 var cleanText = Regex.Replace(rawText, @"<[^>]+>", string.Empty);
 
                 // 移除 HTML 实体编码（如 &rsaquo;, &nbsp; 等）
                 cleanText = Regex.Replace(cleanText, @"&[a-zA-Z]+;", " ");
 
-                // 清理多余空格
-                cleanText = Regex.Replace(cleanText, @"\s+", " ").Trim();
+                // 清理多余的空格，但保留原始换行
+                cleanText = cleanText.Replace("\r\n", "\n").Replace('\r', '\n');
+                cleanText = Regex.Replace(cleanText, @"[^\S\r\n]+", " ");
+                cleanText = Regex.Replace(cleanText, @"[ \t]+\n", "\n");
+                cleanText = Regex.Replace(cleanText, @"\n[ \t]+", "\n");
+                cleanText = cleanText.Trim();
 
                 return cleanText;
             }

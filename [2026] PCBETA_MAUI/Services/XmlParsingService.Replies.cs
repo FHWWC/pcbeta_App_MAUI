@@ -10,6 +10,43 @@ namespace PCBetaMAUI.Services;
 /// </summary>
 public partial class XmlParsingService
 {
+    private static (bool CanComment, bool CanReply) ExtractPostActionPermissions(string postHtml)
+    {
+        try
+        {
+            var actionCellPattern =
+                "<td\\b(?=[^>]*\\bclass\\s*=\\s*['\\x22][^'\\x22]*\\bplc\\b[^'\\x22]*['\\x22])(?=[^>]*\\bstyle\\s*=\\s*['\\x22][^'\\x22]*overflow\\s*:\\s*visible\\s*;?[^'\\x22]*['\\x22])[^>]*>.*?</td>";
+            var actionCells = Regex.Matches(
+                postHtml,
+                actionCellPattern,
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+            if (actionCells.Count == 0)
+            {
+                Debug.WriteLine("⚠️ 当前 post 未找到操作按钮区域");
+                return (false, false);
+            }
+
+            var actionHtml = actionCells[actionCells.Count - 1].Value;
+            var canComment = Regex.IsMatch(
+                actionHtml,
+                "<a\\b(?=[^>]*\\bclass\\s*=\\s*['\\x22][^'\\x22]*\\bcmmnt\\b[^'\\x22]*['\\x22])[^>]*>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            var canReply = Regex.IsMatch(
+                actionHtml,
+                "<a\\b(?=[^>]*\\bclass\\s*=\\s*['\\x22][^'\\x22]*\\bfastre\\b[^'\\x22]*['\\x22])[^>]*>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+            Debug.WriteLine($" 操作权限解析: CanComment={canComment}, CanReply={canReply}");
+            return (canComment, canReply);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析操作按钮权限失败: {ex.Message}");
+            return (false, false);
+        }
+    }
+
     /// <summary>
     ///  新增：从HTML中提取回帖列表
     /// 从 <div id="post_XXXXXXXXX"> 元素提取用户的回复
@@ -95,6 +132,28 @@ public partial class XmlParsingService
         }
     }
 
+    private static string ExtractUserIdFromProfileUrl(string profileUrl)
+    {
+        if (string.IsNullOrWhiteSpace(profileUrl))
+            return string.Empty;
+
+        var userIdMatch = Regex.Match(
+            profileUrl,
+            @"space-uid-(\d+)|[?&]uid=(\d+)|^\?(\d+)$",
+            RegexOptions.IgnoreCase);
+
+        if (!userIdMatch.Success)
+            return string.Empty;
+
+        for (var index = 1; index < userIdMatch.Groups.Count; index++)
+        {
+            if (userIdMatch.Groups[index].Success)
+                return userIdMatch.Groups[index].Value;
+        }
+
+        return string.Empty;
+    }
+
     /// <summary>
     ///  新增：从单个 post HTML 中提取回帖信息
     /// </summary>
@@ -103,6 +162,52 @@ public partial class XmlParsingService
         try
         {
             var reply = new ReplyInfo { ReplyId = postId };
+            var standLabelMatch = Regex.Match(
+                postHtml,
+                @"<label\b[^>]*\bclass\s*=\s*['""](?<class>[^'""]*)['""][^>]*>(?<content>.*?)</label>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            while (standLabelMatch.Success &&
+                   !standLabelMatch.Groups["class"].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                       .Any(className => Regex.IsMatch(className, @"^pdbts(?:_[012])?$", RegexOptions.IgnoreCase)))
+            {
+                standLabelMatch = standLabelMatch.NextMatch();
+            }
+
+            if (standLabelMatch.Success)
+            {
+                var debateVoteHtml = standLabelMatch.Groups["content"].Value;
+                var standMatch = Regex.Match(
+                    debateVoteHtml,
+                    @"<a\b[^>]*>(?<stand>.*?)</a>",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                var supportMatch = Regex.Match(
+                    debateVoteHtml,
+                    @"<a\b(?=[^>]*\bid\s*=\s*['""]voterdebate_\d+['""])[^>]*>(?<text>.*?)</a>",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+                if (standMatch.Success)
+                {
+                    reply.DebateStand = HtmlDecode(StripHtmlTags(standMatch.Groups["stand"].Value)).Trim();
+                    var standValueMatch = Regex.Match(standLabelMatch.Groups["class"].Value, @"(?:^|\s)pdbts_([012])(?:\s|$)", RegexOptions.IgnoreCase);
+                    if (standValueMatch.Success && int.TryParse(standValueMatch.Groups[1].Value, out var standValue))
+                        reply.DebateStandValue = standValue;
+                    reply.HasDebateSupport = !string.IsNullOrWhiteSpace(reply.DebateStand);
+                }
+
+                if (reply.HasDebateSupport && supportMatch.Success)
+                {
+                    var supportText = HtmlDecode(StripHtmlTags(supportMatch.Groups["text"].Value)).Trim();
+                    var countMatch = Regex.Match(supportText, @"\d+");
+                    if (countMatch.Success && int.TryParse(countMatch.Value, out var supportCount))
+                        reply.DebateSupportCount = supportCount;
+
+                    reply.CanSupportDebateButton = true;
+                }
+            }
+
+            var actionPermissions = ExtractPostActionPermissions(postHtml);
+            reply.CanComment = actionPermissions.CanComment;
+            reply.CanReply = actionPermissions.CanReply;
 
             // 1. 提取楼层号 - 关键特征是 id="postnum" 属性
             // 楼层号链接格式可能包含多种形式：
@@ -149,6 +254,8 @@ public partial class XmlParsingService
                 reply.Username = HtmlDecode(usernameMatch.Groups[1].Value.Trim());
             }
 
+            reply.UserLevel = ExtractUserLevelText(postHtml);
+
             // 3. 提取用户ID（UID）和个人空间链接
             // UID: <a href="?1419113" target="_blank" class="xi2">1419113</a>
             var uidPattern = @"<a[^>]*href=""(\?(\d+))""[^>]*class=""xi2""[^>]*>(\d+)</a>";
@@ -158,6 +265,14 @@ public partial class XmlParsingService
                 reply.UserId = uidMatch.Groups[3].Value.Trim();
                 reply.ProfileUrl = uidMatch.Groups[1].Value.Trim();
             }
+                else
+                {
+                    var profileMatch = Regex.Match(postHtml, @"space-uid-(\d+)", RegexOptions.IgnoreCase);
+                    if (profileMatch.Success)
+                        reply.UserId = profileMatch.Groups[1].Value;
+                }
+
+            reply.IsOnline = IsUserOnline(postHtml);
 
             // 4. 提取头像URL
             // <img src="https://uc.pcbeta.com/data/avatar/..." class="user_avatar">
@@ -173,7 +288,7 @@ public partial class XmlParsingService
             var timeMatch = Regex.Match(postHtml, timePattern, RegexOptions.IgnoreCase);
             if (timeMatch.Success)
             {
-                reply.PostTime = HtmlDecode(timeMatch.Groups[1].Value.Trim());
+                reply.PostTime = ParseThreadPostTime(HtmlDecode(timeMatch.Groups[1].Value.Trim()));
             }
 
             // 6. 提取IP属地 - 格式：IPv4属地北京 或 IPv4属地浙江
@@ -291,9 +406,9 @@ public partial class XmlParsingService
             }
 
             // 12. 设置操作按钮的可见性
-            reply.CanComment = !string.IsNullOrEmpty(messageHtml);
+            //reply.CanComment = !string.IsNullOrEmpty(messageHtml);
             reply.CanRate = !string.IsNullOrEmpty(messageHtml) && !string.IsNullOrEmpty(ratingUrl);
-            reply.CanReply = !string.IsNullOrEmpty(messageHtml);
+            //reply.CanReply = !string.IsNullOrEmpty(messageHtml);
 
             return reply;
         }
@@ -303,7 +418,16 @@ public partial class XmlParsingService
             return null;
         }
     }
+    private static DateTime ParseThreadPostTime(string? postTime)
+    {
+        var value = (postTime ?? string.Empty)
+            .Replace("发表于", string.Empty, StringComparison.Ordinal)
+            .Trim();
 
+        return DateTime.TryParse(value, out var result)
+            ? result
+            : DateTime.Now;
+    }
     /// <summary>
     ///  新增：从回帖HTML中提取消息内容
     /// 与楼主使用相同的方法
@@ -317,7 +441,7 @@ public partial class XmlParsingService
             var openingMatch = Regex.Match(postHtml, openingPattern, RegexOptions.IgnoreCase);
 
             if (!openingMatch.Success)
-                return string.Empty;
+                return ExtractReplyPcbContent(postHtml);
 
             int startIndex = openingMatch.Index + openingMatch.Length;
             int nestingLevel = 1;
@@ -363,6 +487,25 @@ public partial class XmlParsingService
         }
     }
 
+    private string ExtractReplyPcbContent(string postHtml)
+    {
+        var pcbMatch = Regex.Match(
+            postHtml,
+            @"<div\b[^>]*\bclass\s*=\s*[\""'][^\""']*\bpcb\b[^\""']*[\""'][^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!pcbMatch.Success)
+            return string.Empty;
+
+        var openingEnd = postHtml.IndexOf('>', pcbMatch.Index);
+        var closingIndex = openingEnd >= 0
+            ? FindMatchingClosingTag(postHtml, openingEnd + 1, "div")
+            : -1;
+        if (openingEnd < 0 || closingIndex < 0)
+            return string.Empty;
+
+        return postHtml.Substring(openingEnd + 1, closingIndex - openingEnd - 1);
+    }
+
     /// <summary>
     ///  新增：从回帖HTML中提取评论（点评）
     /// 使用与楼主相同的逻辑
@@ -371,50 +514,45 @@ public partial class XmlParsingService
     {
         try
         {
-            // 查找 <div id="comment_XXXXXXXXX" class="cm">
-            //var commentDivPattern = @"<div[^>]*id=""comment_\d+""[^>]*class=""cm""[^>]*>.*?</div>\s*<(?:h3|div|dl)";
-            var commentDivPattern = @"<div[^>]*id=""comment_\d+""[^>]*class=""cm""[^>]*>.*?</div>\s*<(.*?rate)";
-            var commentMatch = Regex.Match(postHtml, commentDivPattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-            if (!commentMatch.Success)
+            // 使用完整的 div 匹配提取评论容器，避免 locked 内部的 </div> 截断外层评论。
+            var commentContainers = ExtractBlocksByClass(postHtml, "cm");
+            if (commentContainers.Count == 0)
                 return null;
 
-            var commentContainerHtml = commentMatch.Value;
             var comments = new List<CommentInfo>();
 
-            // 使用与楼主相同的评论提取逻辑
-            var commentPattern = @"<div[^>]*class=""[^""]*pstl[^""]*""[^>]*>([\s\S]*?<div[^>]*class=""psti[^""]*""[^>]*>[\s\S]*?</div>)\s*</div>";
-            var commentMatches = Regex.Matches(commentContainerHtml, commentPattern, RegexOptions.IgnoreCase);
-
-            foreach (Match match in commentMatches)
+            foreach (var commentContainerHtml in commentContainers)
             {
-                var commentHtml = match.Value;
-
-                // 提取用户名
-                var usernameMatch = Regex.Match(commentHtml, @"<a[^>]*class=""xi2 xw1""[^>]*>([^<]+)</a>");
-                var username = usernameMatch.Success ? HtmlDecode(usernameMatch.Groups[1].Value.Trim()) : "匿名";
-
-                // 提取头像URL
-                var avatarMatch = Regex.Match(commentHtml, @"<img[^>]*src=""([^""]+)""[^>]*class=""user_avatar""");
-                var avatarUrl = avatarMatch.Success ? avatarMatch.Groups[1].Value.Trim() : null;
-
-                // 提取评论时间戳
-                var timestampMatch = Regex.Match(commentHtml, @"<span[^>]*class=""xg1""[^>]*>发表于\s+([^<]+)</span>");
-                var timestamp = timestampMatch.Success ? HtmlDecode(timestampMatch.Groups[1].Value.Trim()) : "";
-
-                // 提取评论文本
-                var commentTextMatch = Regex.Match(commentHtml, @"<div[^>]*class=""[^""]*psti[^""]*""[^>]*>(.*?)(?=</div>|<span[^>]*class=""xg1"")", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-                var commentText = commentTextMatch.Success ? HtmlDecode(commentTextMatch.Groups[1].Value.Trim()) : "";
-
-                if (!string.IsNullOrEmpty(commentText))
+                var commentBlocks = ExtractBlocksByClass(commentContainerHtml, "pstl");
+                foreach (var commentHtml in commentBlocks)
                 {
-                    comments.Add(new CommentInfo
+                    // 提取用户名
+                    var usernameMatch = Regex.Match(commentHtml, @"<a[^>]*class=""xi2 xw1""[^>]*>([^<]+)</a>");
+                    var username = usernameMatch.Success ? HtmlDecode(usernameMatch.Groups[1].Value.Trim()) : "匿名";
+                    var userIdMatch = Regex.Match(commentHtml, @"space-uid-(\d+)|href=['""]\?(\d+)['""]", RegexOptions.IgnoreCase);
+                    var userId = userIdMatch.Success ? (userIdMatch.Groups[1].Success ? userIdMatch.Groups[1].Value : userIdMatch.Groups[2].Value) : string.Empty;
+
+                    // 提取头像URL
+                    var avatarMatch = Regex.Match(commentHtml, @"<img[^>]*src=""([^""]+)""[^>]*class=""user_avatar""");
+                    var avatarUrl = avatarMatch.Success ? avatarMatch.Groups[1].Value.Trim() : null;
+
+                    // 提取评论时间戳
+                    var timestampMatch = Regex.Match(commentHtml, @"<span[^>]*class=""[^""]*xg1[^""]*""[^>]*>.*?发表于\s*(.*?)</span>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                    var timestamp = timestampMatch.Success ? HtmlDecode(timestampMatch.Groups[1].Value.Trim()) : "";
+
+                    var commentText = ExtractPlainCommentText(commentHtml);
+
+                    if (!string.IsNullOrEmpty(commentText))
                     {
-                        Username = username,
-                        AvatarUrl = avatarUrl,
-                        Timestamp = timestamp,
-                        CommentText = commentText
-                    });
+                        comments.Add(new CommentInfo
+                        {
+                            Username = username,
+                            UserId = userId,
+                            AvatarUrl = avatarUrl,
+                            Timestamp = timestamp,
+                            CommentText = commentText
+                        });
+                    }
                 }
             }
 
@@ -452,6 +590,16 @@ public partial class XmlParsingService
                 ratingSummary.TotalRatingCount = int.Parse(totalRatingMatch.Groups[1].Value);
             }
 
+            var viewAllMatch = Regex.Match(
+                ratingHtml,
+                @"<a\b[^>]*href\s*=\s*[""']([^""']*)[""'][^>]*>\s*(?:<[^>]+>\s*)*查看全部评分(?:\s*</[^>]+>\s*)*\s*</a>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (viewAllMatch.Success)
+            {
+                ratingSummary.ViewAllRatingsUrl = HtmlDecode(viewAllMatch.Groups[1].Value.Trim());
+                Debug.WriteLine($" 回帖查看全部评分链接: {ratingSummary.ViewAllRatingsUrl}");
+            }
+
             // 提取评分详情 - 每条评分：<li><p id="rate_*">...评分内容...</p>...
             var ratingItemPattern = @"<li>.*?<p[^>]*id=""rate_\d+[^>]*>.*?</li>";
             var ratingMatches = Regex.Matches(ratingHtml, ratingItemPattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
@@ -461,32 +609,32 @@ public partial class XmlParsingService
                 var itemHtml = match.Value;
 
                 // 提取用户名和头像
-                var usernameMatch = Regex.Match(itemHtml, @"<a[^>]*href=""https://i\.pcbeta\.com/space-uid-\d+\.html""[^>]*target=""_blank""[^>]*>([^<]+)</a>");
-                var username = usernameMatch.Success ? HtmlDecode(usernameMatch.Groups[1].Value.Trim()) : "匿名";
+                var usernameMatch = Regex.Match(
+                    itemHtml,
+                    @"<a[^>]*href=""([^"" ]*)""[^>]*target=""_blank""[^>]*>([^<]+)</a>",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                var username = usernameMatch.Success ? HtmlDecode(usernameMatch.Groups[2].Value.Trim()) : "匿名";
+                var userId = ExtractUserIdFromProfileUrl(itemHtml);
 
                 var avatarMatch = Regex.Match(itemHtml, @"<img[^>]*src=""([^""]+)""[^>]*class=""user_avatar""");
                 var avatarUrl = avatarMatch.Success ? avatarMatch.Groups[1].Value.Trim() : null;
 
-                // 提取评分内容（可能包含评分说明和PB币数）
-                // 格式：<strong>评分说明</strong> <em class='xi1'>PB币 + 1 </em>
-                var contentMatch = Regex.Match(itemHtml, @"<p[^>]*onmouseover=""showTip\(this\)""[^>]*tip=""<strong>([^<]*)</strong>[^""]*""", RegexOptions.IgnoreCase);
-                var ratingContent = contentMatch.Success ? HtmlDecode(contentMatch.Groups[1].Value.Trim()) : "";
-
-                // 如果没有从 tip 属性提取到，尝试从 HTML 内容直接提取
-                if (string.IsNullOrEmpty(ratingContent))
-                {
-                    var contentHtmlMatch = Regex.Match(itemHtml, @"<strong>([^<]*)</strong>");
-                    if (contentHtmlMatch.Success)
-                    {
-                        ratingContent = HtmlDecode(contentHtmlMatch.Groups[1].Value.Trim());
-                    }
-                }
+                // 提取评分内容（包括 tip 中的评分说明和具体分数）
+                // 格式：tip="<strong>评分说明</strong> <em class='xi1'>PB币 + 1 </em>"
+                var contentMatch = Regex.Match(
+                    itemHtml,
+                    @"<p[^>]*onmouseover=""showTip\(this\)""[^>]*tip=""(.*?)""",
+                    RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                var ratingContent = contentMatch.Success
+                    ? StripHtmlTags(HtmlDecode(contentMatch.Groups[1].Value)).Trim()
+                    : string.Empty;
 
                 if (!string.IsNullOrEmpty(username))
                 {
                     ratingSummary.RatingDetails.Add(new RatingInfo
                     {
                         Username = username,
+                        UserId = userId,
                         AvatarUrl = avatarUrl,
                         RatingContent = ratingContent
                     });
@@ -711,6 +859,7 @@ public partial class XmlParsingService
                 Url = downloadUrl,
                 FileName = fileName,
                 FileSize = fileSizeDisplay,
+                Description = ExtractAttachmentDescription(spanTag),
                 UploadTime = uploadTime,
                 AttachmentId = attachmentId,
                 SalePrice = salePrice,  //  null = 已购买，> 0 = 未购买
@@ -999,6 +1148,7 @@ public partial class XmlParsingService
                 Url = downloadUrl,
                 FileName = fileName,
                 FileSize = fileSizeDisplay,
+                Description = ExtractAttachmentDescription(ddContent),
                 UploadTime = uploadTime,
                 AttachmentId = attachmentId,
                 SalePrice = salePrice,  //  null = 可下载，> 0 = 需要购买
