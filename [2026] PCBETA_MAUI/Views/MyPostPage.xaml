@@ -4,7 +4,7 @@
              xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
              xmlns:conv="clr-namespace:PCBetaMAUI.Converters"
              x:Class="PCBetaMAUI.Views.MyPostPage"
-             Title="我发布的"
+             Shell.NavBarIsVisible="{ OnPlatform False,Android=True}" Shell.BackgroundColor="{AppThemeBinding Light=White, Dark=Black}"
              BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
 
     <ContentPage.Resources>
@@ -70,10 +70,16 @@
         <vm:MyPostViewModel />
     </ContentPage.BindingContext>
 
-    <Grid RowDefinitions="Auto,*,Auto,80" Padding="10,10,10,0" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+    <Shell.TitleView>
+        <HorizontalStackLayout>
+            <Label Text="我发布的" TextColor="{AppThemeBinding Light=#666666, Dark=#CCCCCC}" FontSize="Large" VerticalTextAlignment="Center"/>
+        </HorizontalStackLayout>
+    </Shell.TitleView>
+
+    <Grid RowDefinitions="Auto,*,Auto,80" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
         <!-- Filters -->
-        <ScrollView Orientation="Horizontal" Grid.Row="0">
-                         <HorizontalStackLayout Spacing="8" Padding="0,8">
+        <ScrollView Orientation="Horizontal" Grid.Row="0" Margin="10,0,10,0">
+            <HorizontalStackLayout Spacing="8" Padding="0,8">
                 <!-- use "all" token for the 全部 button so converter can compare easily -->
                 <Button Text="全部" Command="{Binding FilterCommand}" CommandParameter="all"
                         BackgroundColor="{Binding SelectedFilter, Converter={StaticResource SelectedFilterToBackgroundConverter}, ConverterParameter=all}"
@@ -107,7 +113,7 @@
 
         <!-- List -->
         <Label Text="{Binding ErrorText}" HorizontalOptions="Center" TextColor="Red" Grid.Row="1"/>
-        <CollectionView Grid.Row="1" ItemsSource="{Binding Threads}" SelectionMode="None">
+        <CollectionView Grid.Row="1" ItemsSource="{Binding Threads}" SelectionMode="None" Margin="10,0">
             <CollectionView.ItemsLayout>
                 <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
             </CollectionView.ItemsLayout>
@@ -152,19 +158,20 @@
                                 </StackLayout>
                                 <!-- Replies Count -->
                                 <VerticalStackLayout Grid.Row="1" Margin="0,10,0,0">
-                                    <Label Text="{Binding Replies}" FontAttributes="Bold" FontSize="12" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" HorizontalTextAlignment="Center" />
-                                    <Label Text="回复"  FontSize="10" TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}" HorizontalTextAlignment="Center" />
+                                    <Label Text="{Binding Replies}"  FontAttributes="Bold" FontSize="12" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" HorizontalTextAlignment="Center"/>
+                                    <Label Text="&#xe8bd;" FontSize="13" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" HorizontalTextAlignment="Center" FontFamily="Segoe Fluent Icons"/>
                                 </VerticalStackLayout>
+
                                 <!-- Views Count -->
                                 <VerticalStackLayout Grid.Row="1" Margin="0,10,0,0" Grid.Column="1">
-                                    <Label Text="{Binding Views}"  FontAttributes="Bold" FontSize="12" TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}"  HorizontalTextAlignment="Center" />
-                                    <Label Text="查看"  FontSize="10" TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}" HorizontalTextAlignment="Center" />
+                                    <Label  Text="{Binding Views}"  FontAttributes="Bold" FontSize="12" TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}" HorizontalTextAlignment="Center" />
+                                    <Label Text="&#xe7b3;" FontSize="14" TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}" HorizontalTextAlignment="Center" FontFamily="Segoe Fluent Icons"/>
                                 </VerticalStackLayout>
                             </Grid>
 
                             <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,*">
                                 <Label Text="{Binding Author, StringFormat='最后发表: {0}'}" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" VerticalOptions="End"/>
-                                <Label Text="{Binding PostTime, StringFormat='发表时间: {0:yyyy-MM-dd HH:mm}'}" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" HorizontalTextAlignment="End" VerticalOptions="End" Grid.Column="1"/>
+                                <Label Text="{Binding PostTime, StringFormat='最后发表时间: {0:yyyy-MM-dd HH:mm}'}" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" HorizontalTextAlignment="End" VerticalOptions="End" Grid.Column="1"/>
                             </Grid>
                         </Grid>
                     </Border>
@@ -173,7 +180,7 @@
         </CollectionView>
 
         <!-- Content type -->
-        <Grid Grid.Row="2" ColumnDefinitions="*,*" Padding="0,6" HeightRequest="48">
+        <Grid Grid.Row="2" ColumnDefinitions="*,*" Padding="0,6" HeightRequest="48" Margin="10,0">
             <Button Text="主题" Command="{Binding SelectContentTypeCommand}" CommandParameter="thread"
                     BackgroundColor="{Binding IsReplyMode, Converter={StaticResource ContentTypeToBackgroundConverter}, ConverterParameter=thread}"
                     Style="{StaticResource ThreadTypeButtonStyle}" />
@@ -192,9 +199,9 @@
                 </Button>
                 <Label Text="上一页" HorizontalOptions="Center" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
             </StackLayout>
-            
+
             <Label Text="{Binding PageDisplay}" HorizontalOptions="Center" VerticalOptions="Center"  Grid.Column="1"/>
-            
+
             <StackLayout Grid.Column="2">
                 <Button Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNext}" Style="{StaticResource BottomNaviButtonStyle}" >
                     <Button.ImageSource>

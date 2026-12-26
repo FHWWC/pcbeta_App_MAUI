@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
              x:Class="PCBetaMAUI.Views.SearchPage"
              Title="搜索帖子"
              BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
@@ -44,30 +45,113 @@
                 </Setter>
                 -->
             </Style>
+            <Style x:Key="SearchEntryStyle" TargetType="Entry">
+                <Setter Property="BackgroundColor" Value="Transparent" />
+            </Style>
         </ResourceDictionary>
     </ContentPage.Resources>
     
-    <Grid RowDefinitions="136,*,80" Padding="12,8" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+    <Grid RowDefinitions="Auto,*,80" Padding="12,8" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
 
         <!-- Top: Search box -->
-        <Grid Grid.Row="0" RowDefinitions="*,*" ColumnDefinitions="*,100" VerticalOptions="Center">
-            <Entry Text="{Binding SearchText}" Placeholder="请输入查找内容" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}" />
-            <Button Text="立即搜" Background="DodgerBlue" Command="{Binding SearchCommand}" HorizontalOptions="End" Grid.Column="1">
-                <Button.ImageSource>
-                    <FontImageSource Glyph="&#xE773;" Size="Medium" Color="{AppThemeBinding Light=White, Dark=Black}" FontFamily="Segoe Fluent Icons"/>
-                </Button.ImageSource>
-            </Button>
+        <Grid Grid.Row="0" RowDefinitions="*,Auto,Auto" ColumnDefinitions="*,80" VerticalOptions="Center">
+            <Border Grid.ColumnSpan="2"
+                    BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}"
+                    Stroke="{AppThemeBinding Light=#D9E2F0, Dark=#3A465A}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 10"
+                    Padding="6,4">
+                <Grid ColumnDefinitions="*,80">
+                    <Entry x:Name="SearchEntry"
+                           Text="{Binding SearchText}"
+                           Placeholder="请输入查找内容"
+                           Style="{StaticResource SearchEntryStyle}"
+                           HandlerChanged="SearchEntry_HandlerChanged">
+                        <Entry.Behaviors>
+                            <toolkit:EventToCommandBehavior EventName="Completed"
+                                                            Command="{Binding SearchCommand}" />
+                        </Entry.Behaviors>
+                    </Entry>
+                    <Button Background="Transparent" Command="{Binding SearchCommand}" HorizontalOptions="End" Grid.Column="1">
+                        <Button.ImageSource>
+                            <FontImageSource Glyph="&#xE773;" Size="Large" Color="{AppThemeBinding Light=Black, Dark=White}" FontFamily="Segoe Fluent Icons"/>
+                        </Button.ImageSource>
+                    </Button>
+                </Grid>
+            </Border>
 
             <HorizontalStackLayout Grid.Row="1">
                 <RadioButton Content="按用户回复时间" IsChecked="{Binding IsLastPostChecked}" GroupName="OrderbyType"/>
                 <RadioButton Content="按帖子发布时间" IsChecked="{Binding IsDatelineChecked}" GroupName="OrderbyType" Margin="10,0,0,0"/>
             </HorizontalStackLayout>
+
+            <Grid Grid.Row="2" Grid.ColumnSpan="2" RowDefinitions="*,*" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Padding="10,0,10,5"  IsVisible="{Binding HasSearchHistories}">
+                <Label Text="历史搜索：" FontAttributes="Bold" FontSize="{OnPlatform 16,Android=18}"/>
+                <Button Grid.Column="1"
+                        Text="全部删除"
+                        Command="{Binding DeleteAllSearchHistoriesCommand}"
+                        IsVisible="{Binding IsHistoryEditMode}"
+                        HeightRequest="30"
+                        BackgroundColor="Transparent"
+                        TextColor="{AppThemeBinding Light=#C92A2A, Dark=#FFB3B3}"
+                        Padding="6,0" />
+                <Button Grid.Column="2" Command="{Binding ClearSearchHistoriesCommand}" HeightRequest="{OnPlatform 30,Android=28}" BackgroundColor="{AppThemeBinding Light=#FFFC9292, Dark=#FF9B6767}" TextColor="{AppThemeBinding Light=#C92A2A, Dark=#FFB3B3}">
+                    <Button.ImageSource>
+                        <FontImageSource Glyph="&#xE74D;" Size="{OnPlatform Micro,Android=Large}" Color="White" FontFamily="Segoe Fluent Icons"/>
+                    </Button.ImageSource>
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsHistoryEditMode}" Value="True">
+                            <Setter Property="ImageSource">
+                                <Setter.Value>
+                                    <FontImageSource Glyph="&#xE73E;" Size="{OnPlatform Micro,Android=Large}" Color="White" FontFamily="Segoe Fluent Icons"/>
+                                </Setter.Value>
+                            </Setter>
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Border StrokeThickness="0"  Grid.Row="1" Grid.ColumnSpan="3">
+                    <CollectionView ItemsSource="{Binding SearchHistories}"
+                                    HeightRequest="42"
+                                    SelectionMode="None"
+                                    HorizontalScrollBarVisibility="Always">
+                        <CollectionView.ItemsLayout>
+                            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="6" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Border BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#283A5A}" StrokeThickness="0" StrokeShape="RoundRectangle 8" Padding="0" HeightRequest="34">
+                                    <Grid ColumnDefinitions="Auto,Auto">
+                                        <Button Text="{Binding Keyword}"
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.SelectSearchHistoryCommand}"
+                                                CommandParameter="{Binding .}"
+                                                BackgroundColor="Transparent"
+                                                TextColor="{AppThemeBinding Light=#1F4E9A, Dark=#D7E6FF}"
+                                                CornerRadius="0" />
+                                        <Button Grid.Column="1"
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.DeleteSearchHistoryCommand}"
+                                                CommandParameter="{Binding .}"
+                                                IsVisible="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.IsHistoryEditMode}"
+                                                WidthRequest="24"
+                                                Padding="0"
+                                                BackgroundColor="Transparent"
+                                                CornerRadius="17" Margin="-10,0,0,0">
+                                            <Button.ImageSource>
+                                                <FontImageSource Glyph="&#xE711;" Size="{OnPlatform Micro,Android=Medium}" Color="{AppThemeBinding Light=#C92A2A, Dark=#FFB3B3}" FontFamily="Segoe Fluent Icons"/>
+                                            </Button.ImageSource>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </Border>
+            </Grid>
         </Grid>
 
         <!-- Middle: Results list -->
         <CollectionView Grid.Row="1" ItemsSource="{Binding SearchResults}" SelectionMode="None">
             <CollectionView.ItemsLayout>
-                <LinearItemsLayout Orientation="Vertical" ItemSpacing="6" />
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="{OnPlatform 4,Android=0}" />
             </CollectionView.ItemsLayout>
             <CollectionView.ItemTemplate>
                 <DataTemplate>
@@ -93,66 +177,53 @@
                                 LineBreakMode="TailTruncation"
                                 MaxLines="2" Grid.Row="1" Margin="0,12"/>
 
-                                <Grid ColumnDefinitions="*,*,Auto" Grid.Row="2">
-                                    <!-- Forum Name -->
-                                    <Label 
-                                    Text="{Binding ForumName}" 
-                                    FontSize="11"
-                                    TextColor="{AppThemeBinding Light=#FF6B6B, Dark=#FFB3B3}"
-
-                                    LineBreakMode="TailTruncation" />
+                                <StackLayout VerticalOptions="End" Grid.Row="2">
                                     <!-- Author -->
-                                    <Label 
-                                  Text="{Binding Author, StringFormat='作者: {0}'}" 
-                                  FontSize="10"
-                                  TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}"
-                                  VerticalOptions="Center"
-                                  LineBreakMode="TailTruncation" Grid.Column="1"/>
-
-                 
-                                </Grid>
+                                    <HorizontalStackLayout>
+                                        <Label Text="&#xe77b;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}" VerticalOptions="Center"/>
+                                        <Label Text="{Binding Author}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                    </HorizontalStackLayout>
+                                </StackLayout>
 
                             </Grid>
 
                             <Grid RowDefinitions="*,*,*" Grid.Column="1" >
-                                <!-- Thread ID (hidden but available) -->
-                                <Label Text="{Binding Id, StringFormat='ID {0}'}"  FontSize="12" TextColor="{AppThemeBinding Light=#AAAAAA, Dark=#CCCCCC}"  HorizontalOptions="End"/>
+                                <StackLayout HorizontalOptions="End">
+                                    <!-- Thread ID (hidden but available) -->
+                                    <Label Text="{Binding Id, StringFormat='ID {0}'}"  FontSize="13" TextColor="{AppThemeBinding Light=#AAAAAA, Dark=#CCCCCC}" HorizontalOptions="End"/>
+                                    <!-- Forum Name -->
+                                    <Label Text="{Binding ForumName}"  FontSize="13" TextColor="{AppThemeBinding Light=#FF6B6B, Dark=#FFB3B3}" LineBreakMode="TailTruncation" />
+                                </StackLayout>
 
                                 <Grid ColumnDefinitions="*,*" Margin="0,12" Grid.Row="1" >
                                     <!-- Replies Count -->
-                                    <VerticalStackLayout>
+                                    <VerticalStackLayout HorizontalOptions="End">
                                         <Label 
                                         Text="{Binding Replies}" 
                                         FontAttributes="Bold"
                                         FontSize="12"
                                         TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}"
-                                        HorizontalTextAlignment="Center"          />
-                                        <Label 
-                                        Text="回复" 
-                                        FontSize="10"
-                                        TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}"
-                                        HorizontalTextAlignment="Center" />
+                                        HorizontalTextAlignment="Center"/>
+                                        <Label Text="&#xe8bd;" FontSize="13" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" HorizontalTextAlignment="Center" FontFamily="Segoe Fluent Icons"/>
                                     </VerticalStackLayout>
 
                                     <!-- Views Count -->
-                                    <VerticalStackLayout Grid.Column="1">
+                                    <VerticalStackLayout Grid.Column="1" HorizontalOptions="End">
                                         <Label 
                                         Text="{Binding Views}" 
                                         FontAttributes="Bold"
                                         FontSize="12"
                                         TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}"
                                         HorizontalTextAlignment="Center" />
-                                        <Label 
-                                        Text="查看" 
-                                        FontSize="10"
-                                        TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}"
-                                        HorizontalTextAlignment="Center" />
+                                        <Label Text="&#xe7b3;" FontSize="14" TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}" HorizontalTextAlignment="Center" FontFamily="Segoe Fluent Icons"/>
                                     </VerticalStackLayout>
                                 </Grid>
 
                                 <!-- PostTime -->
-                                <Label Text="{Binding PostTime, StringFormat='发布时间 {0:yyyy-MM-dd HH:mm}'}" 
-                 FontSize="10" TextColor="{AppThemeBinding Light=#999999, Dark=#BBBBBB}" Grid.Row="2" HorizontalOptions="End" VerticalOptions="End"/>
+                                <HorizontalStackLayout Grid.Row="2" HorizontalOptions="End" VerticalOptions="End">
+                                    <Label Text="&#xe787;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#999999, Dark=#BBBBBB}" VerticalOptions="Center"/>
+                                    <Label Text="{Binding PostTime, StringFormat='{0:yyyy-MM-dd HH:mm}'}" FontSize="13" TextColor="{AppThemeBinding Light=#999999, Dark=#BBBBBB}" Margin="5,0,0,0"/>
+                                </HorizontalStackLayout>
                             </Grid>
 
                         </Grid>

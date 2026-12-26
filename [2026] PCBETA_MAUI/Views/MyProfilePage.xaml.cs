@@ -26,4 +26,5 @@ public partial class MyProfilePage : ContentPage
             Debug.WriteLine($"MyProfilePage OnAppearing error: {ex.Message}");
         }
     }
+
 }

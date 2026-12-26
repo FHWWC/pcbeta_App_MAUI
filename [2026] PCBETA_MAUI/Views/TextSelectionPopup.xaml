@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<toolkit:Popup xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+               xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
+               xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+               x:Class="PCBetaMAUI.Views.TextSelectionPopup"
+               x:DataType="vm:TextSelectionPopupViewModel"
+               CanBeDismissedByTappingOutsideOfPopup="True">
+
+    <toolkit:Popup.Resources>
+        <Style x:Key="MordenButtonStyle" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="DodgerBlue"/>
+            <Setter Property="TextColor" Value="White"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="HeightRequest" Value="{OnPlatform 30,Android=35}"/>
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup Name="CommonStates">
+                        <VisualState Name="Normal">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="DodgerBlue"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="SkyBlue"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="LightBlue"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
+        </Style>
+        <Style x:Key="MordenButtonStyle2" TargetType="Button">
+            <Setter Property="BackgroundColor" Value="#808080"/>
+            <Setter Property="TextColor" Value="White"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="HeightRequest" Value="{OnPlatform 30,Android=35}"/>
+            <Setter Property="VisualStateManager.VisualStateGroups">
+                <VisualStateGroupList>
+                    <VisualStateGroup Name="CommonStates">
+                        <VisualState Name="Normal">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="#808080"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="LightGray"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Property="BackgroundColor" Value="DimGray"/>
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                </VisualStateGroupList>
+            </Setter>
+        </Style>
+    </toolkit:Popup.Resources>
+    
+    <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}"
+            StrokeShape="RoundRectangle 12"
+            Padding="16">
+        <Grid RowDefinitions="100,*,50">
+            <StackLayout>
+                <Label Text="选择正文文本"
+                   FontSize="18"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+                <Grid ColumnDefinitions="Auto,*" HorizontalOptions="Center" Margin="0,15,0,0">
+                    <Label Text="&#xe946;" FontSize="18" FontFamily="Segoe Fluent Icons"  TextColor="{AppThemeBinding Light=Black, Dark=White}" Margin="0,2,0,0"/>
+                    <Label Text="你可以在此处复制想要的文本。Android端可以直接在帖子正文上点按复制，其他操作系统则需要在此弹窗内进行复制操作。" TextColor="{AppThemeBinding Light=Black, Dark=White}" LineBreakMode="WordWrap" Margin="5,0,0,0" Grid.Column="1"/>
+                </Grid>
+            </StackLayout>
+
+
+            <Editor x:Name="SelectionEditor"
+                    Text="{Binding Text, Mode=TwoWay}"
+                    CursorPosition="{Binding CursorPosition, Mode=TwoWay}"
+                    SelectionLength="{Binding SelectionLength, Mode=TwoWay}"
+                    TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                    BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}"
+                    AutoSize="TextChanges"
+                    Placeholder="正文没有可复制的文本"
+                    IsSpellCheckEnabled="False"
+                    IsTextPredictionEnabled="False" Grid.Row="1"/>
+
+            <Grid ColumnDefinitions="2*,2*,*" Grid.Row="2"  ColumnSpacing="8">
+                <Button x:Name="CopySelectedButton" Text="复制选中" Command="{Binding CopySelectedCommand}"  VerticalOptions="Center" Style="{StaticResource MordenButtonStyle}">
+                    
+                </Button>
+                <Button x:Name="CopyAllButton" Grid.Column="1" Text="复制全部" Command="{Binding CopyAllCommand}" VerticalOptions="Center" Style="{StaticResource MordenButtonStyle}">
+                    
+                </Button>
+                <Button x:Name="CloseButton" Grid.Column="2" Command="{Binding CloseCommand}" VerticalOptions="Center" Style="{StaticResource MordenButtonStyle2}">
+                    <Button.ImageSource>
+                        <FontImageSource Glyph="&#xE711;" Size="Medium" Color="White" FontFamily="Segoe Fluent Icons"/>
+                    </Button.ImageSource>
+                </Button>
+            </Grid>
+        </Grid>
+    </Border>
+    
+</toolkit:Popup>

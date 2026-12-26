@@ -61,6 +61,110 @@ public partial class EditReplyPage : ContentPage, IQueryAttributable
         }
     }
 
+    private void ReplyEntry_HandlerChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Entry entry || entry.Handler?.PlatformView is null)
+            return;
+
+#if ANDROID
+        if (entry.Handler.PlatformView is Android.Widget.EditText editText)
+        {
+            var borderColor = Android.Graphics.Color.Rgb(173, 216, 230);
+            var borderDrawable = new Android.Graphics.Drawables.GradientDrawable();
+            borderDrawable.SetColor(Android.Graphics.Color.Transparent);
+            borderDrawable.SetStroke(3, borderColor);
+            borderDrawable.SetCornerRadius(5 * editText.Context.Resources.DisplayMetrics.Density);
+            editText.Background = borderDrawable;
+        }
+#elif IOS || MACCATALYST
+        if (entry.Handler.PlatformView is UIKit.UITextField textField)
+        {
+            textField.BorderStyle = UIKit.UITextBorderStyle.RoundedRect;
+            textField.Layer.BorderWidth = 2;
+            textField.Layer.BorderColor = UIKit.UIColor.FromRGB(173, 216, 230).CGColor;
+            textField.Layer.CornerRadius = 5;
+        }
+#elif WINDOWS
+        if (entry.Handler.PlatformView is Microsoft.UI.Xaml.Controls.TextBox textBox)
+        {
+            textBox.BorderThickness = new Microsoft.UI.Xaml.Thickness(2);
+            textBox.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                Microsoft.UI.Colors.LightBlue);
+        }
+#endif
+    }
+
+    private void ReplyEditor_HandlerChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Editor editor || editor.Handler?.PlatformView is null)
+            return;
+
+#if ANDROID
+        if (editor.Handler.PlatformView is Android.Widget.EditText editText)
+        {
+            var borderColor = Android.Graphics.Color.Rgb(173, 216, 230);
+            var borderDrawable = new Android.Graphics.Drawables.GradientDrawable();
+            borderDrawable.SetColor(Android.Graphics.Color.Transparent);
+            borderDrawable.SetStroke(3, borderColor);
+            borderDrawable.SetCornerRadius(5 * editText.Context.Resources.DisplayMetrics.Density);
+            editText.Background = borderDrawable;
+        }
+#elif IOS || MACCATALYST
+        if (editor.Handler.PlatformView is UIKit.UITextView textView)
+        {
+            textView.Layer.BorderWidth = 2;
+            textView.Layer.BorderColor = UIKit.UIColor.FromRGB(173, 216, 230).CGColor;
+            textView.Layer.CornerRadius = 5;
+        }
+#elif WINDOWS
+        if (editor.Handler.PlatformView is Microsoft.UI.Xaml.Controls.TextBox textBox)
+        {
+            textBox.BorderThickness = new Microsoft.UI.Xaml.Thickness(2);
+            textBox.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                Microsoft.UI.Colors.LightBlue);
+        }
+#endif
+    }
+
+    private void ReplyPicker_HandlerChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Picker picker || picker.Handler?.PlatformView is null)
+            return;
+
+#if ANDROID
+        if (picker.Handler.PlatformView is Android.Views.View nativeView)
+        {
+            var borderColor = Android.Graphics.Color.Rgb(173, 216, 230);
+            var radius = 5 * nativeView.Context.Resources.DisplayMetrics.Density;
+            var borderDrawable = nativeView.Background as Android.Graphics.Drawables.GradientDrawable
+                ?? new Android.Graphics.Drawables.GradientDrawable();
+
+            if (nativeView.Background is not Android.Graphics.Drawables.GradientDrawable)
+                borderDrawable.SetColor(Android.Graphics.Color.Transparent);
+
+            borderDrawable.SetStroke(3, borderColor);
+            borderDrawable.SetCornerRadius(radius);
+            nativeView.Background = borderDrawable;
+        }
+#elif IOS || MACCATALYST
+        if (picker.Handler.PlatformView is UIKit.UITextField textField)
+        {
+            textField.Layer.BorderWidth = 2;
+            textField.Layer.BorderColor = UIKit.UIColor.FromRGB(173, 216, 230).CGColor;
+            textField.Layer.CornerRadius = 5;
+            textField.Layer.MasksToBounds = true;
+        }
+#elif WINDOWS
+        if (picker.Handler.PlatformView is Microsoft.UI.Xaml.Controls.ComboBox comboBox)
+        {
+            comboBox.BorderThickness = new Microsoft.UI.Xaml.Thickness(2);
+            comboBox.BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                Microsoft.UI.Colors.LightBlue);
+            comboBox.CornerRadius = new Microsoft.UI.Xaml.CornerRadius(5);
+        }
+#endif
+    }
+
     /// <summary>
     /// 页面加载完成时初始化数据
     /// </summary>

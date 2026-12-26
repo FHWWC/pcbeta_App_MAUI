@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
+             x:Class="PCBetaMAUI.Views.UserBlockSettingPage"
+             Shell.NavBarIsVisible="{ OnPlatform False,Android=True}" Shell.BackgroundColor="{AppThemeBinding Light=White, Dark=Black}">
+    <ContentPage.BindingContext>
+        <vm:UserBlockSettingViewModel />
+    </ContentPage.BindingContext>
+    <Shell.TitleView>
+        <HorizontalStackLayout>
+            <Label Text="屏蔽管理" TextColor="{AppThemeBinding Light=#666666, Dark=#CCCCCC}" FontSize="Large" VerticalTextAlignment="Center"/>
+        </HorizontalStackLayout>
+    </Shell.TitleView>
+    
+    <Grid RowDefinitions="Auto,*" Padding="16" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                <CheckBox IsChecked="{Binding AllSelectedCheck, Mode=TwoWay}" VerticalOptions="Center" Color="{AppThemeBinding Light=SteelBlue, Dark=LightBlue}" />
+                <Label Text="全选/反选" VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <Button Grid.Column="2" BackgroundColor="{AppThemeBinding Light=Red, Dark=OrangeRed}" HeightRequest="35" Command="{Binding DeleteSelectedCommand}" >
+                <Button.ImageSource>
+                    <FontImageSource Glyph="&#xE74d;" Size="Small" Color="White" FontFamily="Segoe Fluent Icons"/>
+                </Button.ImageSource>
+            </Button>
+        </Grid>
+        <ActivityIndicator Grid.Row="1" IsRunning="{Binding IsLoading}" IsVisible="{Binding IsLoading}" />
+        <CollectionView Grid.Row="1" ItemsSource="{Binding Blocks}" SelectionMode="None">
+            <CollectionView.EmptyView>
+                <Label Text="暂无屏蔽规则" HorizontalOptions="Center" VerticalOptions="Center" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Border Padding="10" Margin="0,0,0,8" Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" StrokeThickness="1" StrokeShape="RoundRectangle 14" Background="{AppThemeBinding Light=White, Dark=#202938}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
+                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Color="{AppThemeBinding Light=SteelBlue, Dark=LightBlue}" VerticalOptions="Center" />
+                            <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                <Label Text="{Binding BlockedUserName}" FontAttributes="Bold" FontSize="16"/>
+                                <HorizontalStackLayout>
+                                    <Label Text="ID" FontSize="16" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" />
+                                    <Label Text="{Binding BlockedUserId}" FontSize="14" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" VerticalOptions="Center" Margin="5,0,0,0"/>
+                                </HorizontalStackLayout>
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <Label Text="&#xe71b;" FontSize="16" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" Margin="0,2,0,0"/>
+                                    <Label Text="{Binding From}" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" FontSize="14" Margin="5,0,0,0" Grid.Column="1"/>
+                                </Grid>
+                                <HorizontalStackLayout>
+                                    <Label Text="&#xe787;" FontSize="16" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" VerticalOptions="Center"/>
+                                    <Label Text="{Binding CreateAt,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=Black, Dark=#CCCCCC}" FontSize="14" Margin="5,0,0,0"/>
+                                </HorizontalStackLayout>
+                            </VerticalStackLayout>
+                            <StackLayout Grid.Column="2" >
+                                <Label Text="启用屏蔽"/>
+                                <Switch IsToggled="{Binding IsEnabled, Mode=TwoWay}" OnColor="{AppThemeBinding Light=LightBlue, Dark=SteelBlue}"/>
+                            </StackLayout>
+
+                            <Grid ColumnDefinitions="Auto,*" Grid.Row="1" Grid.Column="1">
+                                <Label Text="&#xe946;" FontSize="16" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" Margin="0,2,0,0" />
+                                <Label Text="{Binding Remark}" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" FontSize="14" LineBreakMode="WordWrap" Margin="5,0,0,0" Grid.Column="1"/>
+                            </Grid>
+
+                            <StackLayout Grid.Row="1" Grid.Column="2">
+                                <Button Text="修改备注" Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.EditRemarkCommand}" Background="SteelBlue" TextColor="White" CommandParameter="{Binding}" HorizontalOptions="Start" Padding="10,4" />
+                            </StackLayout>
+                            
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+        <Label Grid.Row="1" Text="{Binding ErrorMessage}" TextColor="Red" HorizontalOptions="Center" VerticalOptions="End" />
+    </Grid>
+</ContentPage>

@@ -3,8 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:converters="clr-namespace:PCBetaMAUI.Converters"
              x:Class="PCBetaMAUI.Views.MyFavoritePage"
-             x:Name="ThisPage" Shell.NavBarIsVisible="False"
-             Title="我的收藏">
+             x:Name="ThisPage"
+             Shell.NavBarIsVisible="{ OnPlatform False,Android=True}" Shell.BackgroundColor="{AppThemeBinding Light=White, Dark=Black}">
     
     <ContentPage.Resources>
         <ResourceDictionary>
@@ -44,10 +44,16 @@
             </Style>
         </ResourceDictionary>
     </ContentPage.Resources>
-    <Grid Padding="16,0" RowDefinitions="80,*,80" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+    <Shell.TitleView>
+        <HorizontalStackLayout>
+            <Label Text="我的收藏" TextColor="{AppThemeBinding Light=#666666, Dark=#CCCCCC}" FontSize="Large" VerticalTextAlignment="Center"/>
+        </HorizontalStackLayout>
+    </Shell.TitleView>
+     
+    <Grid RowDefinitions="80,*,80" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
         <StackLayout VerticalOptions="Start" Margin="10,10,0,0">
             <HorizontalStackLayout >
-                <CheckBox IsChecked="{Binding AllSelectedCheck, Mode=TwoWay}" VerticalOptions="Center"/>
+                <CheckBox IsChecked="{Binding AllSelectedCheck, Mode=TwoWay}" VerticalOptions="Center" Color="{AppThemeBinding Light=SteelBlue, Dark=LightBlue}" />
                 <Label Text="全选/反选" VerticalOptions="Center" />
                 <Button Command="{Binding DeleteSelectedCommand}" BackgroundColor="{AppThemeBinding Light=Red, Dark=OrangeRed}" HeightRequest="35" Margin="60,0,0,0">
                     <Button.ImageSource>
@@ -58,26 +64,37 @@
             <Label Text="{Binding ErrorMessage}" TextColor="Red" IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToBoolConverter}}"/>
         </StackLayout>
  
-        <CollectionView ItemsSource="{Binding Favorites}" SelectionMode="None" x:Name="FavoritesCollection" Grid.Row="1">
+        <CollectionView ItemsSource="{Binding Favorites}" SelectionMode="None" x:Name="FavoritesCollection" Margin="10,0" Grid.Row="1">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+            </CollectionView.ItemsLayout>
             <CollectionView.ItemTemplate>
                 <DataTemplate>
-                    <Grid Padding="12" Margin="0,2" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="40" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="120" />
-                        </Grid.ColumnDefinitions>
-
-                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalOptions="Center" />
-
-                        <Label Grid.Column="1" Text="{Binding Title}" LineBreakMode="TailTruncation" VerticalOptions="Center"/>
-
-                        <Label Grid.Column="2" Text="{Binding AddedTime}" HorizontalTextAlignment="End" VerticalTextAlignment="Center" />
-
-                        <Grid.GestureRecognizers>
+                    <Border Padding="10" Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" StrokeThickness="1" StrokeShape="RoundRectangle 10" Background="{AppThemeBinding Light=White, Dark=#202938}">
+                        <Border.GestureRecognizers>
                             <TapGestureRecognizer Command="{Binding Source={x:Reference ThisPage}, Path=BindingContext.SelectFavoriteCommand}" CommandParameter="{Binding .}" />
-                        </Grid.GestureRecognizers>
-                    </Grid>
+                        </Border.GestureRecognizers>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+
+                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalOptions="Center" Color="{AppThemeBinding Light=SteelBlue, Dark=LightBlue}" />
+
+                            <Label Grid.Column="1" Text="{Binding Title}" LineBreakMode="TailTruncation" VerticalOptions="Center"/>
+
+                            <HorizontalStackLayout Grid.Column="2" HorizontalOptions="End" VerticalOptions="Center">
+                                <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Black, Dark=#AAAAAA}" VerticalOptions="Center"/>
+                                <Label Text="{Binding AddedTime,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=Black, Dark=#AAAAAA}" FontSize="13" Margin="5,0,0,0"/>
+                            </HorizontalStackLayout>
+
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={x:Reference ThisPage}, Path=BindingContext.SelectFavoriteCommand}" CommandParameter="{Binding .}" />
+                            </Grid.GestureRecognizers>
+                        </Grid>
+                    </Border>
                 </DataTemplate>
             </CollectionView.ItemTemplate>
         </CollectionView>

@@ -19,6 +19,7 @@ public partial class ThreadContentPage : ContentPage
     private string? _boardName;
     private int _pageNum = 1;
     private ThreadContentViewModel? _viewModel;
+    private bool _isInitialized;
 
     public string? ThreadId
     {
@@ -77,6 +78,53 @@ public partial class ThreadContentPage : ContentPage
     public ThreadContentPage()
     {
         InitializeComponent();
+        UpdateBackToTopButtonVisibility(0);
+    }
+
+    private void MainScrollView_Scrolled(object? sender, ScrolledEventArgs e)
+    {
+#if ANDROID
+        ContentElementRenderer.ClearAndroidTextSelection(ContentContainer);
+#endif
+        UpdateBackToTopButtonVisibility(e.ScrollY);
+    }
+
+    private void UpdateBackToTopButtonVisibility(double scrollY)
+    {
+        if (BackToTopButton != null)
+            BackToTopButton.IsVisible = scrollY > 0.5;
+    }
+
+    private async void BackToTopButton_Clicked(object? sender, EventArgs e)
+    {
+        if (MainScrollView == null)
+            return;
+
+        await MainScrollView.ScrollToAsync(0, 0, true);
+        UpdateBackToTopButtonVisibility(0);
+    }
+
+    private async void RefreshButton_Clicked(object? sender, EventArgs e)
+    {
+        await RefreshAsync();
+    }
+
+    private async void ThreadRefreshView_Refreshing(object? sender, EventArgs e)
+    {
+        if (DeviceInfo.Platform != DevicePlatform.Android)
+        {
+            ThreadRefreshView.IsRefreshing = false;
+            return;
+        }
+
+        try
+        {
+            await RefreshContentAsync(false);
+        }
+        finally
+        {
+            ThreadRefreshView.IsRefreshing = false;
+        }
     }
 
     private void PollOption_CheckedChanged(object? sender, CheckedChangedEventArgs e)
@@ -101,18 +149,40 @@ public partial class ThreadContentPage : ContentPage
         }
     }
 
+    private void PollOptionImage_Tapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not Image image || image.BindingContext is not PollOption option)
+            return;
+
+        if (option.ImageSource == null || string.IsNullOrWhiteSpace(option.ImageUrl))
+            return;
+
+        ImageOverlayManager.Show(option.ImageSource, option.ImageUrl);
+    }
+
     protected override async void OnAppearing()
     {
         base.OnAppearing();
 
         try
         {
-            _viewModel = BindingContext as ThreadContentViewModel;
+            if (_isInitialized)
+            {
+                return;
+            }
 
-            if (_viewModel != null && !string.IsNullOrEmpty(_threadId))
+            _viewModel ??= BindingContext as ThreadContentViewModel;
+            if (_viewModel == null)
+            {
+                _viewModel = new ThreadContentViewModel();
+                BindingContext = _viewModel;
+            }
+
+            if (!string.IsNullOrEmpty(_threadId))
             {
                 Debug.WriteLine($"🔄 初始化 ViewModel - ThreadId: {_threadId}, ForumId: {_forumId}, Page: {_pageNum}");
                 await _viewModel.InitializeAsync(_threadId, _threadTitle ?? "Thread", _forumId, _boardName, _pageNum);
+                _isInitialized = true;
 
                 // 加载后渲染内容
                 RenderThreadContent();
@@ -136,6 +206,44 @@ public partial class ThreadContentPage : ContentPage
         {
             Debug.WriteLine($"❌ ThreadContentPage OnAppearing 错误: {ex.Message}");
         }
+    }
+
+    public async Task LoadReplyPageAsync(string threadId, int page)
+    {
+        if (_viewModel == null || string.IsNullOrWhiteSpace(_threadId) ||
+            !string.Equals(_threadId, threadId, StringComparison.Ordinal) || page <= 0)
+        {
+            return;
+        }
+
+        Debug.WriteLine($"🔄 回帖提交后加载帖子评论页: tid={threadId}, page={page}");
+        await _viewModel.LoadThreadPageAsync(page);
+        RenderThreadContent();
+    }
+
+    public async Task RefreshRepliesAsync(string threadId)
+    {
+        if (_viewModel == null || string.IsNullOrWhiteSpace(_threadId) ||
+            !string.Equals(_threadId, threadId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Debug.WriteLine($"🔄 编辑回帖后刷新当前评论区: tid={threadId}, page={_viewModel.CurrentPage}");
+        await _viewModel.LoadThreadPageAsync(Math.Max(1, _viewModel.CurrentPage));
+        RenderThreadContent();
+    }
+
+    public async Task RefreshAuthorContentAsync(string threadId)
+    {
+        if (_viewModel == null || string.IsNullOrWhiteSpace(_threadId) ||
+            !string.Equals(_threadId, threadId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await _viewModel.LoadAuthorContentAsync();
+        RenderThreadContent();
     }
 
     private async void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -258,6 +366,11 @@ public partial class ThreadContentPage : ContentPage
     /// </summary>
     public async Task RefreshAsync()
     {
+        await RefreshContentAsync(true);
+    }
+
+    private async Task RefreshContentAsync(bool showCompletionAlert)
+    {
         try
         {
             Debug.WriteLine($"🔄 刷新帖子内容 - ThreadId: {_threadId}");
@@ -271,50 +384,14 @@ public partial class ThreadContentPage : ContentPage
                 RenderThreadContent();
 
                 Debug.WriteLine(" 帖子内容已刷新");
-                await DisplayAlertAsync("刷新完成", "页面内容已刷新", "确定");
+                if (showCompletionAlert)
+                    await DisplayAlertAsync("刷新完成", "页面内容已刷新", "确定");
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 刷新页面失败: {ex.Message}");
             await DisplayAlertAsync("刷新失败", $"错误: {ex.Message}", "确定");
-        }
-    }
-
-    //  新增：处理附件下载点击
-    private async void OnAttachmentClicked(string attachmentUrl, string fileName)
-    {
-        if (_viewModel == null)
-        {
-            await DisplayAlertAsync("错误", "ViewModel未初始化", "确定");
-            return;
-        }
-
-        try
-        {
-            var downloadService = new FileDownloadService();
-
-            //  关键：使用当前帖子URL作为Referer
-            bool success = await downloadService.DownloadAndSaveFileAsync(
-                attachmentUrl,
-                fileName,
-                _viewModel.CurrentThreadUrl  // ← 从该帖子页面下载
-            );
-
-            if (!success)
-            {
-                await DisplayAlertAsync("提示",
-                    "下载失败，请检查：\n" +
-                    "1. 附件URL是否有效\n" +
-                    "2. 是否需要重新登录\n" +
-                    "3. 权限是否足够",
-                    "确定");
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"❌ 下载异常: {ex.Message}");
-            await DisplayAlertAsync("错误", $"下载出错: {ex.Message}", "确定");
         }
     }
 }

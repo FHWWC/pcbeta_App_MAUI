@@ -2,8 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="PCBetaMAUI.Views.MyNoticePage"
-             Title="我的通知"
-             Shell.NavBarIsVisible="False"
+             Shell.NavBarIsVisible="{ OnPlatform False,Android=True}" Shell.BackgroundColor="{AppThemeBinding Light=White, Dark=Black}"
              BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#1e1e1e}">
 
     <ContentPage.Resources>
@@ -46,6 +45,12 @@
             </Style>
         </ResourceDictionary>
     </ContentPage.Resources>
+
+    <Shell.TitleView>
+        <HorizontalStackLayout>
+            <Label Text="我的通知" TextColor="{AppThemeBinding Light=#666666, Dark=#CCCCCC}" FontSize="Large" VerticalTextAlignment="Center"/>
+        </HorizontalStackLayout>
+    </Shell.TitleView>
     
     <Grid RowDefinitions="*,100" Padding="0">
         <!-- 主要内容区域 -->
@@ -98,57 +103,60 @@
                                SelectionMode="Single"
                                x:Name="NoticesCollectionView"
                                SelectionChanged="OnNoticeSelected">
+                    <CollectionView.ItemsLayout>
+                        <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+                    </CollectionView.ItemsLayout>
                     <CollectionView.ItemTemplate>
                         <DataTemplate>
-                            <!-- 通知项 -->
-                             <StackLayout Padding="16" 
-                                        Spacing="12"
-                                        BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#202938}"
-                                        Margin="0,2">
-                                <!-- 顶部：头像 + 日期 -->
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                    <!-- 用户头像 -->
-                                     <Image Grid.Column="0"
-                                            Source="{Binding AvatarSource}"
-                                           Aspect="AspectFill"
-                                           WidthRequest="48"
-                                           HeightRequest="48" />
+                            <Border Padding="15,10" Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" StrokeThickness="1" StrokeShape="RoundRectangle 14" Background="{AppThemeBinding Light=White, Dark=#202938}">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.SelectNoticeCommand}" CommandParameter="{Binding .}"/>
+                                </Border.GestureRecognizers>
+                                <!-- 通知项 -->
+                                <StackLayout
+                                Spacing="12"
+                                BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#202938}"
+                                Margin="0,2">
+                                    <!-- 顶部：头像 + 日期 -->
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <!-- 用户头像 -->
+                                        <Border Padding="0" Stroke="SteelBlue" StrokeThickness="1" Grid.Column="0">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="24" />
+                                            </Border.StrokeShape>
+                                            <Image  Source="{Binding AvatarSource}" Aspect="AspectFill" WidthRequest="48" HeightRequest="48" />
+                                        </Border>
+                                        
+                                        <!-- 中间内容（标题区域） -->
+                                        <StackLayout Grid.Column="1" Spacing="4">
+                                            <Label Text="{Binding UserName}" FontSize="16" TextColor="{AppThemeBinding Light=SteelBlue, Dark=DodgerBlue}" LineBreakMode="TailTruncation" />
+                                            <Label Text="{Binding ThreadTitle}" FontSize="13" TextColor="{AppThemeBinding Light=Black, Dark=#EEEEEE}" LineBreakMode="TailTruncation" />
+                                        </StackLayout>
 
-                                    <!-- 中间内容（标题区域） -->
-                                    <StackLayout Grid.Column="1" 
-                                                VerticalOptions="Center" 
-                                                Spacing="4">
-                                        <!-- 消息类型标记 -->
-                                        <Label FontSize="13" 
-                                              TextColor="{AppThemeBinding Light=DodgerBlue, Dark=#EEEEEE}"
-                                              LineBreakMode="TailTruncation" Text="{Binding UserName}"/>
-                                        <Label FontSize="13" 
-                                              TextColor="{AppThemeBinding Light=DodgerBlue, Dark=#EEEEEE}"
-                                              LineBreakMode="TailTruncation" Text="{Binding ThreadTitle}"/>
-                                    </StackLayout>
+                                        <!-- 右边：日期 -->
+                                        <HorizontalStackLayout Grid.Column="2" VerticalOptions="Start">
+                                            <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Black, Dark=#AAAAAA}" VerticalOptions="Center"/>
+                                            <Label Text="{Binding NoticeTime,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=Black, Dark=#AAAAAA}" FontSize="13" Margin="5,0,0,0"/>
+                                        </HorizontalStackLayout>
+                                    </Grid>
 
-                                    <!-- 右边：日期 -->
-                                    <Label Grid.Column="2"
-                                          Text="{Binding NoticeTime}"
-                                          FontSize="12"
-                                          VerticalOptions="Start"
-                                          TextColor="{AppThemeBinding Light=Black, Dark=#AAAAAA}" />
-                                </Grid>
+                                    <!-- 消息内容 -->
+                                    <Label Text="{Binding NoticeText}"
+                              FontSize="14"
+                              LineBreakMode="WordWrap"
+                              TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}"
+                              Margin="0,4,0,0" />
 
-                                <!-- 消息内容 -->
-                                <Label Text="{Binding NoticeText}"
-                                      FontSize="14"
-                                      LineBreakMode="WordWrap"
-                                      TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}"
-                                      Margin="0,4,0,0" />
-
-                                <!-- 如果有线程链接，显示点击提示 -->
-                                <Label IsVisible="{Binding HasThreadLink}"
-                                      Text="💬 点击查看相关帖子"
-                                      FontSize="12"
-                                      TextColor="{AppThemeBinding Light=#007AFF, Dark=#0A84FF}"
-                                      Margin="0,4,0,0" />
-                            </StackLayout>
+                                    <!-- 如果有帖子URL，显示点击提示 -->
+     <!--
+                                                                   <Label IsVisible="{Binding HasThreadLink}"
+                         Text="💬 点击查看相关帖子"
+                         FontSize="12"
+                         TextColor="{AppThemeBinding Light=#007AFF, Dark=#0A84FF}"
+                         Margin="0,4,0,0" />
+                                    -->
+                                </StackLayout>
+                            </Border>
                         </DataTemplate>
                     </CollectionView.ItemTemplate>
                 </CollectionView>

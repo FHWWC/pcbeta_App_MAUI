@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<toolkit:Popup xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+              xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
+              xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+              x:Class="PCBetaMAUI.Views.ReportPopup"
+              x:DataType="vm:ReportPopupViewModel"
+              BackgroundColor="Transparent"
+              Padding="0"
+              Shadow="{x:Null}"
+              CanBeDismissedByTappingOutsideOfPopup="False">
+    <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}"
+            StrokeShape="{RoundRectangle CornerRadius=12}"
+            Padding="20">
+        <VerticalStackLayout Spacing="12" WidthRequest="320">
+            <Label Text="举报"
+                   FontSize="20"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+            <Label Text="{Binding UserName, StringFormat='被举报人：{0}'}"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+            <Label Text="{Binding UserId, StringFormat='用户ID：{0}'}"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+            <Label Text="{Binding PostId, StringFormat='PID：{0}'}"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+            <Label Text="{Binding FloorNumber, StringFormat='楼层：{0}'}"
+                   TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+            <Editor Text="{Binding Reason, Mode=TwoWay}"
+                    Placeholder="请输入举报理由（必填）"
+                    AutoSize="TextChanges"
+                    MinimumHeightRequest="90"
+                    MaxLength="500"
+                    TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                    PlaceholderColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" />
+            <Label Text="{Binding ValidationMessage}"
+                   TextColor="#D32F2F"
+                   FontSize="12" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button Text="取消"
+                        Command="{Binding CancelCommand}"
+                        BackgroundColor="#808080"
+                        TextColor="White" />
+                <Button Grid.Column="1"
+                        Text="举报"
+                        Command="{Binding SubmitCommand}"
+                        BackgroundColor="#D2691E"
+                        TextColor="White" />
+            </Grid>
+        </VerticalStackLayout>
+    </Border>
+</toolkit:Popup>

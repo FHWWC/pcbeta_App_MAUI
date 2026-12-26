@@ -49,7 +49,6 @@
     <Grid RowDefinitions="50,*,80" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
 
         <Grid ColumnDefinitions="180,*" Padding="18,0" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
-
             <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="5" Command="{Binding OpenMenuCommand}" HorizontalOptions="Start" Margin="-10,0,0,0" IsVisible="{OnPlatform Android=True, Default=False}">
                 <Button.ImageSource>
                     <FontImageSource Glyph="&#xe700;" Size="Medium" Color="{AppThemeBinding Light=Black, Dark=White}" FontFamily="Segoe Fluent Icons"/>
@@ -77,8 +76,8 @@
                IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotNullToBoolConverter}}"/>-->
 
         <!-- 论坛分类和板块列表 -->
-        <ScrollView Grid.Row="1" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
-            <VerticalStackLayout Padding="12,8" Spacing="4" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+        <ScrollView Grid.Row="1" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}" Margin="0,5">
+            <VerticalStackLayout Padding="12,0" Spacing="4" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
                 <!-- 使用 CollectionView 遍历分类 -->
                 <CollectionView ItemsSource="{Binding ForumCategories}"
                                 SelectionMode="None">
@@ -90,29 +89,29 @@
                     <CollectionView.ItemTemplate>
                         <DataTemplate>
                             <VerticalStackLayout Spacing="0" Padding="0">
-
-                                <!-- 分类标题 - 可点击展开/收回 -->
-                                <Grid ColumnDefinitions="*,40" Padding="18,14" BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}" Margin="0,8,0,0">
-                                    <Label Text="{Binding CategoryName}" 
+                                <Border HeightRequest="52" Padding="14,0" BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="LightBlue" StrokeThickness="1" Margin="0,8,0,0">
+                                    <!-- 分类标题 - 可点击展开/收回 -->
+                                    <Grid ColumnDefinitions="*,40">
+                                        <Label Text="{Binding CategoryName}" 
                                            FontSize="15" 
                                            FontAttributes="Bold"
                                            TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}"
                                            VerticalOptions="Center"/>
-                                    <Label Grid.Column="1"
+                                        <Label Grid.Column="1"
                                            Text="{Binding IsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}"
                                            FontSize="24"
                                            TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}"
                                            HorizontalOptions="End"
-                                           VerticalOptions="Center"
-                                           Margin="0,0,10,0"/>
+                                           VerticalOptions="Center" />
 
-                                    <!-- 点击分类标题以展开/收回 -->
-                                    <Grid.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.ToggleCategoryExpandedCommand}" 
+                                        <!-- 点击分类标题以展开/收回 -->
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.ToggleCategoryExpandedCommand}" 
                                                              CommandParameter="{Binding .}" 
                                                              NumberOfTapsRequired="1"/>
-                                    </Grid.GestureRecognizers>
-                                </Grid>
+                                        </Grid.GestureRecognizers>
+                                    </Grid>
+                                </Border>
 
                                 <!-- 分类下的板块列表 - 使用 BindableLayout 简化绑定 -->
                                 <VerticalStackLayout Padding="0,8,0,0" Spacing="8"
@@ -120,17 +119,38 @@
                                                      IsVisible="{Binding IsExpanded}">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate>
-                                             <Frame Padding="16" CornerRadius="14" Margin="4,0" BorderColor="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
-
+                                            <Frame Padding="16" CornerRadius="14" Margin="4,0" BorderColor="{AppThemeBinding Light=#E2E8F0, Dark=#334155}">
+                                                <!-- 触发器 -->
+                                                <VisualStateManager.VisualStateGroups>
+                                                    <VisualStateGroupList>
+                                                        <VisualStateGroup Name="CommonStates">
+                                                            <VisualState Name="Normal">
+                                                                <VisualState.Setters>
+                                                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=White, Dark=#202938}" />
+                                                                </VisualState.Setters>
+                                                            </VisualState>
+                                                            <VisualState Name="PointerOver">
+                                                                <VisualState.Setters>
+                                                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" />
+                                                                </VisualState.Setters>
+                                                            </VisualState>
+                                                        </VisualStateGroup>
+                                                    </VisualStateGroupList>
+                                                </VisualStateManager.VisualStateGroups>
                                                 <!-- 使用 TapGestureRecognizer 处理板块点击 -->
                                                 <Frame.GestureRecognizers>
                                                     <TapGestureRecognizer Tapped="OnForumTapped" CommandParameter="{Binding .}"/>
                                                      <PointerGestureRecognizer PointerEntered="OnForumPointerEntered" PointerExited="OnForumPointerExited"/>
                                                 </Frame.GestureRecognizers>
 
-                                                <Grid ColumnDefinitions="100,*">
-                                                     <Image HeightRequest="48" Source="{Binding LogoSource}"/>
-                                                    <VerticalStackLayout Spacing="8" Grid.Column="1">
+                                                <Grid>
+                                                    <Border HeightRequest="50" MinimumWidthRequest="50" Padding="0" StrokeThickness="0" HorizontalOptions="End" >
+                                                        <Border.StrokeShape>
+                                                            <RoundRectangle CornerRadius="25" />
+                                                        </Border.StrokeShape>
+                                                        <Image  Source="{Binding LogoSource}" Opacity="0.8" VerticalOptions="Fill" Aspect="AspectFit"/>
+                                                    </Border>
+                                                    <VerticalStackLayout Spacing="8">
                                                         <!-- 板块名称和今日新帖 - 横向排列 -->
                                                         <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                                                             <StackLayout Orientation="Horizontal" Spacing="8">
@@ -148,22 +168,22 @@
                                                             </StackLayout>
                                                             <Label Text="{Binding LastReply}" 
                                                                Grid.Column="1" 
-                                                               FontSize="11" IsVisible="{OnPlatform Android=False}"
+                                                               FontSize="13" IsVisible="{OnPlatform Android=False}"
                                                                TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
                                                         </Grid>
 
-                                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                                        <Grid ColumnDefinitions="{OnPlatform '*,*',Android='*,2*'}" ColumnSpacing="10" Margin="0,5,0,0">
                                                             <Label Text="{Binding ThreadCount, StringFormat='主题: {0}'}" 
-                                                               FontSize="11"
-                                                               TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
+                                                               FontSize="13"
+                                                               TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}"/>
                                                             <Label Text="{Binding PostCount, StringFormat='帖数: {0}'}" 
                                                                Grid.Column="1" 
-                                                               FontSize="11"
-                                                               TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
+                                                               FontSize="13"
+                                                               TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}"/>
                                                         </Grid>
 
                                                         <Label Text="{Binding LastReply}" 
-                                                   Grid.Column="1" 
+                                                   Grid.Column="13" 
                                                    FontSize="11" IsVisible="{OnPlatform False,Android=True}"
                                                    TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
                                                     </VerticalStackLayout>
@@ -176,6 +196,14 @@
                         </DataTemplate>
                     </CollectionView.ItemTemplate>
                 </CollectionView>
+
+                <StackLayout>
+                    <Label Text="免责声明：" FontAttributes="Bold"/>
+                    <Label Text="本应用程序内使用的“PCBETA”的Logo以及对应产品名称的所有权均属于 远景在线(pcbeta.com) ，本应用程序属于第三方APP，已经取得了官方授权。" LineBreakMode="WordWrap"/>
+                    <Label Text="本App主页内还可能会使用到其他第三方Logo或标识，这些Logo的所有权均属于该Logo对应的公司。" LineBreakMode="WordWrap"/>
+                    <Label Text="App内论坛版块展示的图标仅为示意用途，目的是为了告知用户对应论坛板块的主题类型，不构成侵权。当前页面全部的图标均来源于“PCBETA”官方网站，并非本第三方App自行设计。" LineBreakMode="WordWrap"/>
+                </StackLayout>
+
             </VerticalStackLayout>
         </ScrollView>
 

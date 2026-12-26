@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:PCBetaMAUI.ViewModels"
              xmlns:models="clr-namespace:PCBetaMAUI.Models"
+             xmlns:converters="clr-namespace:PCBetaMAUI.Converters"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
              x:Class="PCBetaMAUI.Views.EditReplyPage"
              Title="编辑回帖"
              BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#1F1F1F}">
@@ -14,6 +16,8 @@
 
     <ContentPage.Resources>
         <ResourceDictionary>
+            <converters:InvertedBoolConverter x:Key="InvertedBoolConverter"/>
+
             <!-- 删除按钮样式 -->
             <Style x:Key="DeleteButtonStyle" TargetType="Button">
                 <Setter Property="BackgroundColor" Value="#FF4444"/>
@@ -24,11 +28,12 @@
 
             <!-- 操作按钮样式 -->
             <Style x:Key="ActionButtonStyle" TargetType="Button">
-                <Setter Property="BackgroundColor" Value="#007AFF"/>
+                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=SteelBlue, Dark=LightBlue}"/>
                 <Setter Property="TextColor" Value="White"/>
-                <Setter Property="Padding" Value="16,12"/>
-                <Setter Property="FontSize" Value="14"/>
-                <Setter Property="Margin" Value="0,0,8,0"/>
+                <Setter Property="Padding" Value="0"/>
+            </Style>
+            <Style x:Key="SearchEntryStyle" TargetType="Entry">
+                <Setter Property="BackgroundColor" Value="Transparent" />
             </Style>
             <Style x:Key="BottomNaviButtonStyle" TargetType="Button">
                 <Setter Property="BackgroundColor" Value="Transparent"/>
@@ -71,28 +76,29 @@
         <ScrollView Grid.Row="0">
             <VerticalStackLayout Padding="20,18" Spacing="18">
 
-                <!-- ✅ 编辑模式指示 -->
-                <Frame BorderColor="#FFB800" 
-                       CornerRadius="14" 
-                       Padding="12" 
-                       HasShadow="False"  BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="✏️ 编辑模式" 
-                               FontSize="12" 
-                               FontAttributes="Bold"
-                               TextColor="#FFB800"/>
-                        <Label Text="修改您之前发表的回帖内容和附件信息" 
-                               FontSize="12"
-                               TextColor="{AppThemeBinding Light=#666666, Dark=#AAAAAA}"/>
+                <!-- 编辑模式指示 -->
+                <Border Stroke="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" StrokeShape="{RoundRectangle CornerRadius=14}" StrokeThickness="1" Padding="12"
+                        BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}">
+                    <VerticalStackLayout Spacing="6">
+                        <HorizontalStackLayout Spacing="6">
+                            <Label Text="&#xE70f;" FontSize="18" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" VerticalOptions="Center"/>
+                            <Label Text="编辑回帖" FontSize="14" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
+                        <Label Text="{Binding PostId, StringFormat='回帖ID #{0}'}" FontSize="12" TextColor="{AppThemeBinding Light=#666666, Dark=#AAAAAA}"/>
                     </VerticalStackLayout>
-                </Frame>
+                </Border>
 
                 <!-- 帖子信息 -->
-                <Frame BorderColor="{AppThemeBinding Light=#E2E8F0, Dark=#334155}"  BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}"
-                       CornerRadius="14" 
-                       Padding="12" 
-                       HasShadow="False">
+                <Border Stroke="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}"
+                        BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}"
+                        StrokeShape="{RoundRectangle CornerRadius=14}"
+                        StrokeThickness="1"
+                        Padding="12">
                     <VerticalStackLayout Spacing="8">
+                        <HorizontalStackLayout Spacing="6">
+                            <Label Text="&#xE8BD;" FontSize="18" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" VerticalOptions="Center"/>
+                            <Label Text="所在帖子信息" FontSize="14" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
                         <Label Text="{Binding ThreadTitle}" 
                                FontSize="16" 
                                FontAttributes="Bold"
@@ -102,7 +108,7 @@
                                FontSize="12" 
                                TextColor="{AppThemeBinding Light=#666666, Dark=#AAAAAA}"/>
                     </VerticalStackLayout>
-                </Frame>
+                </Border>
 
                 <!-- 原始内容展示（只读） -->
                 <VerticalStackLayout Spacing="8">
@@ -129,220 +135,148 @@
                             HeightRequest="200"
                             BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}"
                             TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}"
-                            PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}"/>
+                            PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}"
+                            HandlerChanged="ReplyEditor_HandlerChanged"/>
                     <Label Text="{Binding CharacterCount, StringFormat='已输入: {0} 字符'}" 
                            FontSize="12" 
                            TextColor="{AppThemeBinding Light=#999999, Dark=#AAAAAA}"/>
                 </VerticalStackLayout>
 
-                <!-- 图片上传区 -->
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="上传图片" FontSize="14" FontAttributes="Bold"/>
-                    <Button Text="选择图片" 
-                            Command="{Binding PickImageCommand}"
-                            Style="{StaticResource ActionButtonStyle}"/>
-                    
-                    <!-- 已上传的图片列表 -->
-                    <CollectionView ItemsSource="{Binding UploadedImages}" 
-                                   SelectionMode="None"
-                                   Margin="0">
-                        <CollectionView.ItemTemplate>
-                            <DataTemplate>
-                                <VerticalStackLayout Spacing="8" Margin="0,4">
-                                    <!-- 图片基本信息卡片 -->
-                                    <Frame BorderColor="{AppThemeBinding Light=#E0E0E0, Dark=#3F3F3F}"  BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}"
-                                           CornerRadius="6"
-                                           Padding="8"
-                                           HasShadow="False">
-                                        <Grid ColumnDefinitions="60,*,90" VerticalOptions="Center" Padding="4">
-                                            <!-- 图片缩略图 -->
-                                            <Image Source="{Binding LocalPath}"
-                                                   WidthRequest="60"
-                                                   HeightRequest="60"
-                                                   Aspect="AspectFill"/>
-                                            
-                                            <!-- 图片信息 -->
-                                            <VerticalStackLayout Spacing="4" HorizontalOptions="FillAndExpand" Grid.Column="1" Margin="5,0">
-                                                <Label Text="{Binding FileName}" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                                     LineBreakMode="WordWrap"/>
-                                                <Label Text="{Binding FileSize, StringFormat='大小: {0}'}" 
-                                                       FontSize="11"
-                                                       TextColor="{AppThemeBinding Light=#999999, Dark=#AAAAAA}"/>
-                                                <Label Text="{Binding StatusText}" 
-                                                       FontSize="10"
-                                                       TextColor="{Binding StatusColor}"/>
+                <!-- 图片/附件上传区 -->
+                <toolkit:Expander IsExpanded="{Binding IsAttachmentExpanded, Mode=TwoWay}">
+                    <toolkit:Expander.Header>
+                        <Border Padding="12" BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" StrokeThickness="1">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Label Grid.Column="0" Text="图片/附件" FontSize="14" FontAttributes="Bold" VerticalOptions="Center"/>
+                                <Label Grid.Column="1" Text="&#xE710;" TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" FontFamily="Segoe Fluent Icons" FontSize="18" HorizontalOptions="End" VerticalOptions="Center">
+                                    <Label.Triggers>
+                                        <DataTrigger Binding="{Binding IsAttachmentExpanded}" TargetType="Label" Value="True">
+                                            <Setter Property="Text" Value="&#xE949;" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Grid>
+                        </Border>
+                    </toolkit:Expander.Header>
+                    <toolkit:Expander.Content>
+                        <VerticalStackLayout BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" Padding="12">
+                            <VerticalStackLayout Spacing="8" Margin="0,0,0,15">
+                                <Label Text="上传图片" FontSize="14" FontAttributes="Bold"/>
+                                <Button Command="{Binding PickImageCommand}" Style="{StaticResource ActionButtonStyle}" HeightRequest="40" WidthRequest="40" HorizontalOptions="Start" Rotation="-8" Margin="5,0,0,0">
+                                    <Button.ImageSource>
+                                        <FontImageSource Glyph="&#xE710;" Size="{OnPlatform Small,Android=Medium}" Color="White" FontFamily="Segoe Fluent Icons"/>
+                                    </Button.ImageSource>
+                                </Button>
+                                <CollectionView ItemsSource="{Binding UploadedImages}" SelectionMode="None" Margin="0">
+                                    <CollectionView.ItemTemplate>
+                                        <DataTemplate>
+                                            <VerticalStackLayout Spacing="8" Margin="0,4">
+                                                <Border Stroke="{AppThemeBinding Light=#E0E0E0, Dark=#3F3F3F}" BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}" StrokeShape="6" Padding="8">
+                                                    <Grid ColumnDefinitions="60,*,90" VerticalOptions="Center" Padding="4">
+                                                        <Border Padding="0" HeightRequest="60" StrokeThickness="0">
+                                                            <Border.StrokeShape><RoundRectangle CornerRadius="8" /></Border.StrokeShape>
+                                                            <Image Source="{Binding ThumbnailSource}" WidthRequest="60" HeightRequest="60" Aspect="AspectFill"/>
+                                                        </Border>
+                                                        <VerticalStackLayout Spacing="4" Margin="10,0" Grid.Column="1">
+                                                            <Label Text="{Binding FileName}" FontSize="12" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="3"/>
+                                                            <Label Text="{Binding FileSize, StringFormat='大小: {0}'}" FontSize="12" TextColor="{AppThemeBinding Light=#999999, Dark=#AAAAAA}"/>
+                                                            <Label Text="{Binding StatusText}" FontSize="12" TextColor="{Binding StatusColor}" FontAttributes="Bold"/>
+                                                        </VerticalStackLayout>
+                                                        <HorizontalStackLayout Spacing="5" Grid.Column="2">
+                                                            <Button Text="插入" Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.InsertImageCommand}" CommandParameter="{Binding .}" BackgroundColor="#34C759" TextColor="White" HeightRequest="40" WidthRequest="40" Padding="0"/>
+                                                            <Button Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.DeleteImageCommand}" CommandParameter="{Binding .}" Style="{StaticResource DeleteButtonStyle}" HeightRequest="40" WidthRequest="40" Padding="0">
+                                                                <Button.ImageSource><FontImageSource Glyph="&#xe74d;" Size="{OnPlatform Small,Android=Medium}" Color="White" FontFamily="Segoe Fluent Icons"/></Button.ImageSource>
+                                                            </Button>
+                                                        </HorizontalStackLayout>
+                                                    </Grid>
+                                                </Border>
+                                                <Frame BorderColor="{AppThemeBinding Light=#F0F0F0, Dark=#2F2F2F}" CornerRadius="6" Padding="12" HasShadow="False" BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
+                                                    <VerticalStackLayout Spacing="8">
+                                                        <VerticalStackLayout Spacing="4">
+                                                            <HorizontalStackLayout>
+                                                                <Label Text="&#xef60;" FontSize="18" FontAttributes="Bold" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                <Label Text="图片描述（可选）" FontSize="13" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}" Margin="5,0,0,0"/>
+                                                            </HorizontalStackLayout>
+                                                            <Entry Text="{Binding Description, Mode=TwoWay}" Placeholder="输入此附件的描述信息" Style="{StaticResource SearchEntryStyle}" TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}" PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}" FontSize="12" HandlerChanged="ReplyEntry_HandlerChanged"/>
+                                                        </VerticalStackLayout>
+                                                    </VerticalStackLayout>
+                                                </Frame>
                                             </VerticalStackLayout>
-                                            
-                                            <!-- 操作按钮区 -->
-                                            <HorizontalStackLayout Spacing="4" Grid.Column="2">
-                                                <!-- 插入按钮 -->
-                                                <Button Text="插入" 
-                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.InsertImageCommand}"
-                                                        CommandParameter="{Binding .}"
-                                                        BackgroundColor="#34C759"
-                                                        TextColor="White"
-                                                        Padding="6,4"
-                                                        FontSize="11"
-                                                        WidthRequest="45"/>
+                                        </DataTemplate>
+                                    </CollectionView.ItemTemplate>
+                                </CollectionView>
+                            </VerticalStackLayout>
+                            <BoxView Color="{AppThemeBinding Light=Black, Dark=#3F3F3F}" HeightRequest="1"/>
+                            <VerticalStackLayout Spacing="8" Margin="0,15,0,0">
+                                <Label Text="上传附件" FontSize="14" FontAttributes="Bold"/>
+                                <Button Command="{Binding PickAttachmentCommand}" Style="{StaticResource ActionButtonStyle}" HeightRequest="40" WidthRequest="40" HorizontalOptions="Start" Rotation="-8" Margin="5,0,0,0">
+                                    <Button.ImageSource>
+                                        <FontImageSource Glyph="&#xE710;" Size="{OnPlatform Small,Android=Medium}" Color="White" FontFamily="Segoe Fluent Icons"/>
+                                    </Button.ImageSource>
+                                </Button>
+                                <CollectionView ItemsSource="{Binding UploadedAttachments}" SelectionMode="None" Margin="0">
+                                    <CollectionView.ItemTemplate>
+                                        <DataTemplate>
+                                            <VerticalStackLayout Spacing="8" Margin="0,4">
+                                                <Border Stroke="{AppThemeBinding Light=#E0E0E0, Dark=#3F3F3F}" BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}" StrokeShape="6" Padding="8">
+                                                    <Grid ColumnDefinitions="60,*,90" VerticalOptions="Center" Padding="4">
+                                                        <Grid Grid.Column="0" WidthRequest="60" HeightRequest="60">
+                                                            <Border Padding="0" HeightRequest="60" StrokeThickness="0">
+                                                                <Border.StrokeShape><RoundRectangle CornerRadius="8" /></Border.StrokeShape>
+                                                                <Image Source="{Binding ThumbnailSource}" IsVisible="{Binding HasThumbnail}" WidthRequest="60" HeightRequest="60" Aspect="AspectFill"/>
+                                                            </Border>
+                                                            <Label Text="📎" FontSize="24" WidthRequest="40" IsVisible="{Binding HasThumbnail, Converter={StaticResource InvertedBoolConverter}}"/>
+                                                        </Grid>
+                                                        <VerticalStackLayout Spacing="4" Margin="10,0" Grid.Column="1">
+                                                            <Label Text="{Binding FileName}" FontSize="12" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="3"/>
+                                                            <Label Text="{Binding FileSize, StringFormat='大小: {0}'}" FontSize="12" TextColor="{AppThemeBinding Light=#999999, Dark=#AAAAAA}"/>
+                                                            <Label Text="{Binding StatusText}" FontSize="12" TextColor="{Binding StatusColor}" FontAttributes="Bold"/>
+                                                        </VerticalStackLayout>
+                                                        <HorizontalStackLayout Spacing="5" Grid.Column="2">
+                                                            <Button Text="插入" Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.InsertAttachmentCommand}" CommandParameter="{Binding .}" BackgroundColor="#34C759" TextColor="White" HeightRequest="40" WidthRequest="40" Padding="0"/>
+                                                            <Button Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.DeleteAttachmentCommand}" CommandParameter="{Binding .}" Style="{StaticResource DeleteButtonStyle}" HeightRequest="40" WidthRequest="40" Padding="0">
+                                                                <Button.ImageSource><FontImageSource Glyph="&#xe74d;" Size="{OnPlatform Small,Android=Medium}" Color="White" FontFamily="Segoe Fluent Icons"/></Button.ImageSource>
+                                                            </Button>
+                                                        </HorizontalStackLayout>
+                                                    </Grid>
+                                                </Border>
+                                                <Frame BorderColor="{AppThemeBinding Light=#F0F0F0, Dark=#2F2F2F}" CornerRadius="6" Padding="12" HasShadow="False" BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
+                                                    <VerticalStackLayout Spacing="8">
+                                                        <VerticalStackLayout Spacing="4">
+                                                            <HorizontalStackLayout>
+                                                                <Label Text="&#xef60;" FontSize="18" FontAttributes="Bold" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                <Label Text="附件描述（可选）" FontSize="13" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}" Margin="5,0,0,0"/>
+                                                            </HorizontalStackLayout>
+                                                            <Entry Text="{Binding Description, Mode=TwoWay}" Placeholder="输入此附件的描述信息" Style="{StaticResource SearchEntryStyle}" TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}" PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}" FontSize="12" HandlerChanged="ReplyEntry_HandlerChanged"/>
+                                                        </VerticalStackLayout>
 
-                                                <!-- 删除按钮 -->
-                                                <Button Text="删除" 
-                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.DeleteImageCommand}"
-                                                        CommandParameter="{Binding .}"
-                                                        Style="{StaticResource DeleteButtonStyle}"
-                                                        WidthRequest="45"
-                                                        Padding="0"/>
-                                            </HorizontalStackLayout>
-                                        </Grid>
-                                    </Frame>
+                                                        <!-- 阅读权限 -->
+                                                        <VerticalStackLayout Spacing="4">
+                                                            <HorizontalStackLayout>
+                                                                <Label Text="&#xe72e;" FontSize="18" FontAttributes="Bold" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                <Label Text="选择阅读权限" FontSize="13" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}" Margin="5,0,0,0"/>
+                                                            </HorizontalStackLayout>
+                                                            <Picker SelectedItem="{Binding SelectedPermission, Mode=TwoWay}" ItemsSource="{x:Static models:AttachmentPermissionLevel.PermissionOptions}" ItemDisplayBinding="{Binding Display}" BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}" FontSize="12" HandlerChanged="ReplyPicker_HandlerChanged"/>
+                                                        </VerticalStackLayout>
 
-                                    <!-- 附件元数据输入区域 -->
-                                    <Frame BorderColor="{AppThemeBinding Light=#F0F0F0, Dark=#2F2F2F}"
-                                           CornerRadius="6"
-                                           Padding="12"
-                                           HasShadow="False"
-                                           BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
-                                        <VerticalStackLayout Spacing="8">
-                                            <!-- 附件描述 -->
-                                            <VerticalStackLayout Spacing="4">
-                                                <Label Text="📝 附件描述（可选）" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                                       TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
-                                                <Entry Text="{Binding Description, Mode=TwoWay}" 
-                                                       Placeholder="输入此附件的描述信息"
-                                                       BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#3F3F3F}"
-                                                       TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}"
-                                                       PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}"
-                                                       FontSize="12"/>
+                                                        <!-- 售价 -->
+                                                        <VerticalStackLayout Spacing="4">
+                                                            <HorizontalStackLayout>
+                                                                <Label Text="&#xe7b8;" FontSize="18" FontAttributes="Bold" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                <Label Text="售价（PB币，0为免费）" FontSize="13" FontAttributes="Bold" TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}" Margin="5,0,0,0"/>
+                                                            </HorizontalStackLayout>
+                                                            <Entry Text="{Binding Price, Mode=TwoWay}" Placeholder="0" Keyboard="Numeric" Style="{StaticResource SearchEntryStyle}" TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}" PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}" FontSize="12" HandlerChanged="ReplyEntry_HandlerChanged"/>
+                                                        </VerticalStackLayout>
+                                                    </VerticalStackLayout>
+                                                </Frame>
                                             </VerticalStackLayout>
-                                        </VerticalStackLayout>
-                                    </Frame>
-                                </VerticalStackLayout>
-                            </DataTemplate>
-                        </CollectionView.ItemTemplate>
-                    </CollectionView>
-                </VerticalStackLayout>
-
-                <!-- 附件上传区 -->
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="上传附件" FontSize="14" FontAttributes="Bold"/>
-                    <Button Text="选择附件" 
-                            Command="{Binding PickAttachmentCommand}"
-                            Style="{StaticResource ActionButtonStyle}"/>
-                    
-                    <!-- 已上传的附件列表 -->
-                    <CollectionView ItemsSource="{Binding UploadedAttachments}" 
-                                   SelectionMode="None"
-                                   Margin="0">
-                        <CollectionView.ItemTemplate>
-                            <DataTemplate>
-                                <VerticalStackLayout Spacing="8" Margin="0,4">
-                                    <!-- 附件基本信息卡片 -->
-                                    <Frame BorderColor="{AppThemeBinding Light=#E0E0E0, Dark=#3F3F3F}"  BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}"
-                                           CornerRadius="6"
-                                           Padding="8"
-                                           HasShadow="False">
-                                        <Grid ColumnDefinitions="60,*,90" VerticalOptions="Center" Padding="4">
-                                            <!-- 附件图标 -->
-                                            <Label Text="📎" FontSize="24" WidthRequest="40"/>
-                                            
-                                            <!-- 附件信息 -->
-                                            <VerticalStackLayout Spacing="4" HorizontalOptions="FillAndExpand" Grid.Column="1" Margin="5,0">
-                                                <Label Text="{Binding FileName}" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                           LineBreakMode="WordWrap"/>
-                                                <Label Text="{Binding FileSize, StringFormat='大小: {0}'}" 
-                                                       FontSize="11"
-                                                       TextColor="{AppThemeBinding Light=#999999, Dark=#AAAAAA}"/>
-                                                <Label Text="{Binding StatusText}" 
-                                                       FontSize="10"
-                                                       TextColor="{Binding StatusColor}"/>
-                                            </VerticalStackLayout>
-
-                                            <!-- 操作按钮区 -->
-                                            <HorizontalStackLayout Spacing="4" Grid.Column="2">
-                                                <!-- 插入按钮 -->
-                                                <Button Text="插入" 
-                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.InsertAttachmentCommand}"
-                                                        CommandParameter="{Binding .}"
-                                                        BackgroundColor="#34C759"
-                                                        TextColor="White"
-                                                        Padding="6,4"
-                                                        FontSize="11"
-                                                        WidthRequest="45"/>
-
-                                                <!-- 删除按钮 -->
-                                                <Button Text="删除" 
-                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.DeleteAttachmentCommand}"
-                                                        CommandParameter="{Binding .}"
-                                                        Style="{StaticResource DeleteButtonStyle}"
-                                                        WidthRequest="45"
-                                                        Padding="0"/>
-                                            </HorizontalStackLayout>
-                                        </Grid>
-                                    </Frame>
-
-                                    <!-- 附件元数据输入区域 -->
-                                    <Frame BorderColor="{AppThemeBinding Light=#F0F0F0, Dark=#2F2F2F}"
-                                           CornerRadius="6"
-                                           Padding="12"
-                                           HasShadow="False"
-                                           BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
-                                        <VerticalStackLayout Spacing="8">
-                                            <!-- 附件描述 -->
-                                            <VerticalStackLayout Spacing="4">
-                                                <Label Text="📝 附件描述（可选）" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                                       TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
-                                                <Entry Text="{Binding Description, Mode=TwoWay}" 
-                                                       Placeholder="输入此附件的描述信息"
-                                                       BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#3F3F3F}"
-                                                       TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}"
-                                                       PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}"
-                                                       FontSize="12"/>
-                                            </VerticalStackLayout>
-
-                                            <!-- 阅读权限 -->
-                                            <VerticalStackLayout Spacing="4">
-                                                <Label Text="🔐 阅读权限" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                                       TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
-                                                <Picker SelectedItem="{Binding SelectedPermission, Mode=TwoWay}"
-                                                        ItemsSource="{x:Static models:AttachmentPermissionLevel.PermissionOptions}"
-                                                        ItemDisplayBinding="{Binding Display}"
-                                                        BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#3F3F3F}"
-                                                        TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}"
-                                                        Title="选择权限"
-                                                        FontSize="12"/>
-                                            </VerticalStackLayout>
-
-                                            <!-- 售价 -->
-                                            <VerticalStackLayout Spacing="4">
-                                                <Label Text="💰 售价（金币，0为免费）" 
-                                                       FontSize="12" 
-                                                       FontAttributes="Bold"
-                                                       TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
-                                                <Entry Text="{Binding Price, Mode=TwoWay}" 
-                                                       Placeholder="0"
-                                                       Keyboard="Numeric"
-                                                       BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#3F3F3F}"
-                                                       TextColor="{AppThemeBinding Light=#000000, Dark=#FFFFFF}"
-                                                       PlaceholderColor="{AppThemeBinding Light=#999999, Dark=#666666}"
-                                                       FontSize="12"/>
-                                            </VerticalStackLayout>
-                                        </VerticalStackLayout>
-                                    </Frame>
-                                </VerticalStackLayout>
-                            </DataTemplate>
-                        </CollectionView.ItemTemplate>
-                    </CollectionView>
-                </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </CollectionView.ItemTemplate>
+                                </CollectionView>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </toolkit:Expander.Content>
+                </toolkit:Expander>
             </VerticalStackLayout>
         </ScrollView>
 

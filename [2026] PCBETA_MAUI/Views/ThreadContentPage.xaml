@@ -75,453 +75,718 @@
             </Style>
         </ResourceDictionary>
     </ContentPage.Resources>
-    
-    <Grid RowDefinitions="*,100" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
-        <ScrollView x:Name="MainScrollView" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
-            <VerticalStackLayout Padding="18,16" Spacing="16" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
-                <!-- 帖子标题 -->
-                <Label Text="{Binding ThreadTitle}"
+
+    <Grid RowDefinitions="50,*,100" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+        <Grid ColumnDefinitions="*,50" BackgroundColor="{AppThemeBinding Light=#f2f2f2, Dark=#334155}">
+            <StackLayout Orientation="Horizontal" Margin="10,0,0,0">
+                <Grid WidthRequest="42" HeightRequest="42">
+                    <Border Padding="0" Stroke="#1985DB" StrokeThickness="2" HeightRequest="42">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <Image Source="{Binding AuthorAvatarSource}" WidthRequest="38" HeightRequest="38" Aspect="AspectFill">
+                        <Image.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenUserProfileCommand}"
+                                                   CommandParameter="{Binding ThreadAuthorInfo.UserId}"/>
+                        </Image.GestureRecognizers>
+                    </Image>
+                    </Border>
+                    <Ellipse Fill="#28C840" WidthRequest="11" HeightRequest="11" HorizontalOptions="End" VerticalOptions="End" IsVisible="{Binding IsAuthorOnline}" Stroke="White" StrokeThickness="1"/>
+                </Grid>
+                <StackLayout Margin="10,5,0,0">
+                    <Label Text="{Binding Author}" FontAttributes="Bold" FontSize="18" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
+                    <Label Text="{Binding UserLevel}" TextColor="{AppThemeBinding Light=Black, Dark=White}" LineBreakMode="WordWrap"/>
+                </StackLayout>
+            </StackLayout>
+            <StackLayout Orientation="Horizontal" Margin="0,0,10,0" Grid.Column="1">
+                <!-- 分享按钮 -->
+                <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="36" WidthRequest="36" CornerRadius="10" Command="{Binding ShareBtnCommand}">
+                    <Button.ImageSource>
+                        <FontImageSource Glyph="&#xe72d;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
+                    </Button.ImageSource>
+                </Button>
+            </StackLayout>
+        </Grid>
+        
+        <RefreshView x:Name="ThreadRefreshView"
+                     IsEnabled="True"
+                     Refreshing="ThreadRefreshView_Refreshing"
+                     Grid.Row="1" >
+            <ScrollView x:Name="MainScrollView"
+                        Scrolled="MainScrollView_Scrolled"
+                        BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
+                <VerticalStackLayout Padding="18,16" Spacing="16" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+                    <!-- 帖子标题 -->
+                    <Label Text="{Binding ThreadTitle}"
                    FontSize="20" 
                    FontAttributes="Bold"
                    LineBreakMode="WordWrap"
                    TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
 
-                <!-- 作者信息 -->
-                <Border Padding="14" StrokeShape="{RoundRectangle CornerRadius=14}" Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" StrokeThickness="1" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
-                    <VerticalStackLayout Spacing="5">
-                        <HorizontalStackLayout>
-                            <Label FontAttributes="Bold" TextColor="{AppThemeBinding Light=Black, Dark=White}">作者：</Label>
-                            <Label Text="{Binding Author}" FontAttributes="Bold" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
-                        </HorizontalStackLayout>
-                        <HorizontalStackLayout>
-                            <Label Text="{Binding PostTime}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="12"/>
-                            <Label Text="帖子ID" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="12"  Margin="10,0,0,0"/>
-                            <Label Text="{Binding ThreadID}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="12" Margin="5,0,0,0"/>
-                            <Label Text="{Binding OtherIfm}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="12" Margin="20,0,0,0"/>
-                        </HorizontalStackLayout>
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Padding="10"
+                    <Border Padding="10"
                         StrokeShape="{RoundRectangle CornerRadius=8}"
                         Stroke="#F0B429"
                         StrokeThickness="1"
                         BackgroundColor="{AppThemeBinding Light=#FFF8E1, Dark=#3A321E}"
                         IsVisible="{Binding ReplyRewardText, Converter={StaticResource StringNotNullToBoolConverter}}">
-                    <Label Text="{Binding ReplyRewardText}"
+                        <Label Text="{Binding ReplyRewardText}"
                            FontSize="12"
                            TextColor="{AppThemeBinding Light=#8A5A00, Dark=#FFD166}"
                            LineBreakMode="WordWrap" />
-                </Border>
+                    </Border>
 
-                <!--  编辑状态信息 - 本帖最后由...编辑 -->
-                <Border Padding="10" 
+                    <!--  编辑状态信息 - 本帖最后由...编辑 -->
+                    <Border Padding="10" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#FFB6C1" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=White, Dark=#2D2D2D}"
                     IsVisible="{Binding EditStatus, Converter={StaticResource StringNotNullToBoolConverter}}">
-                    <HorizontalStackLayout Spacing="5">
-                        <Label Text="✏️" FontSize="14"/>
-                        <Label Text="{Binding EditStatus}" 
+                        <HorizontalStackLayout Spacing="5">
+                            <Label Text="&#xe70f;" FontSize="14" TextColor="#C71585"  FontFamily="Segoe Fluent Icons" VerticalOptions="End" />
+                            <Label Text="{Binding EditStatus}" 
                            TextColor="#C71585" 
                            FontSize="12"
-                           LineBreakMode="WordWrap"/>
-                    </HorizontalStackLayout>
-                </Border>
+                           LineBreakMode="WordWrap" Margin="5,0,0,0"/>
+                        </HorizontalStackLayout>
+                    </Border>
 
-                <!--  审核通过信息 - 本主题由...审核通过 -->
-                <Border Padding="10" 
+                    <!--  审核通过信息 - 本主题由...审核通过 -->
+                    <Border Padding="10" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#90EE90" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=White, Dark=#2D2D2D}"
                     IsVisible="{Binding ModerationInfo, Converter={StaticResource StringNotNullToBoolConverter}}">
-                    <HorizontalStackLayout Spacing="5">
-                        <Label Text="✓" FontSize="14" TextColor="Green"/>
-                        <Label Text="{Binding ModerationInfo}" 
+                        <HorizontalStackLayout Spacing="5">
+                            <Label Text="&#xe946;" FontSize="16" TextColor="Green" FontFamily="Segoe Fluent Icons" VerticalOptions="End"/>
+                            <Label Text="{Binding ModerationInfo}" 
                            TextColor="#228B22" 
                            FontSize="12"
-                           LineBreakMode="WordWrap"/>
-                    </HorizontalStackLayout>
-                </Border>
+                           LineBreakMode="WordWrap" Margin="5,0,0,0" />
+                        </HorizontalStackLayout>
+                    </Border>
 
-                <!-- 动态富文本内容容器 - 这是关键！ -->
-                <VerticalStackLayout x:Name="ContentContainer"
+                    <Border Padding="10"
+                            StrokeShape="{RoundRectangle CornerRadius=5}"
+                            Stroke="#DC2626"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light=#FEF2F2, Dark=#3B2020}"
+                            IsVisible="{Binding HasReward}">
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsRewardResolved}" Value="True">
+                                <Setter Property="Stroke" Value="#2563EB" />
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EFF6FF, Dark=#1E2D45}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <HorizontalStackLayout Spacing="8">
+                            <Label Text="悬赏" FontAttributes="Bold" TextColor="#DC2626">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsRewardResolved}" Value="True">
+                                        <Setter Property="TextColor" Value="#2563EB" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Text="{Binding RewardAmount, StringFormat='{0} PB币'}" TextColor="#DC2626">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsRewardResolved}" Value="True">
+                                        <Setter Property="TextColor" Value="#2563EB" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Text="未解决" TextColor="#DC2626">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsRewardResolved}" Value="True">
+                                        <Setter Property="Text" Value="已解决" />
+                                        <Setter Property="TextColor" Value="#2563EB" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </HorizontalStackLayout>
+                    </Border>
+
+                    <!-- 动态富文本内容容器  -->
+                    <VerticalStackLayout x:Name="ContentContainer"
                                 Spacing="5"
-                                Padding="0"/>
+                                 Padding="0"
+                                 IsVisible="{Binding IsAuthorBlocked, Converter={StaticResource InvertedBoolConverter}}"/>
+                    <Label Text="{Binding Content}"
+                        IsVisible="{Binding IsAuthorBlocked}"
+                        TextColor="{AppThemeBinding Light=#666666, Dark=#DDDDDD}"
+                        LineBreakMode="WordWrap" />
 
-                <Border Padding="15"
+                    <Border Padding="15"
+                            StrokeShape="{RoundRectangle CornerRadius=8}"
+                            Stroke="{AppThemeBinding Light=#C7DDF2, Dark=#40566B}"
+                            BackgroundColor="{AppThemeBinding Light=#F5FAFF, Dark=#263746}"
+                            IsVisible="{Binding HasDebate}">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="辩论"
+                                   FontSize="17"
+                                   FontAttributes="Bold"
+                                   TextColor="#1985DB" />
+
+                            <Border Padding="10"
+                                    StrokeShape="{RoundRectangle CornerRadius=5}"
+                                    Stroke="#E6B422"
+                                    BackgroundColor="{AppThemeBinding Light=#FFF9E6, Dark=#3A321E}"
+                                    IsVisible="{Binding Debate.Winner, Converter={StaticResource StringNotNullToBoolConverter}}">
+                                <VerticalStackLayout Spacing="5">
+                                    <Label Text="{Binding Debate.Winner, StringFormat='{0}获胜'}"
+                                           FontAttributes="Bold"
+                                           TextColor="#B77900" />
+                                    <Label Text="{Binding Debate.JudgmentTime, StringFormat='评判时间：{0}'}"
+                                           IsVisible="{Binding Debate.JudgmentTime, Converter={StaticResource StringNotNullToBoolConverter}}"
+                                           TextColor="{AppThemeBinding Light=#665522, Dark=#D6C58A}" />
+                                    <Label Text="{Binding Debate.JudgeOpinion, StringFormat='裁判观点：{0}'}"
+                                           IsVisible="{Binding Debate.JudgeOpinion, Converter={StaticResource StringNotNullToBoolConverter}}"
+                                           LineBreakMode="WordWrap"
+                                           TextColor="{AppThemeBinding Light=#444444, Dark=#DDDDDD}" />
+                                    <Label Text="{Binding Debate.BestDebater, StringFormat='最佳辩手：{0}'}"
+                                           IsVisible="{Binding Debate.BestDebater, Converter={StaticResource StringNotNullToBoolConverter}}"
+                                           TextColor="{AppThemeBinding Light=#444444, Dark=#DDDDDD}" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Label Text="{Binding Debate.EndTime, StringFormat='结束时间：{0}'}"
+                                   IsVisible="{Binding Debate.EndTime, Converter={StaticResource StringNotNullToBoolConverter}}"
+                                   FontSize="12"
+                                   TextColor="{AppThemeBinding Light=#666666, Dark=#BBBBBB}" />
+                            <Label Text="{Binding Debate.Judge, StringFormat='裁判：{0}'}"
+                                   IsVisible="{Binding Debate.Judge, Converter={StaticResource StringNotNullToBoolConverter}}"
+                                   FontSize="12"
+                                   TextColor="{AppThemeBinding Light=#666666, Dark=#BBBBBB}" />
+
+                            <Border Padding="10" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="#D8E9F7" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
+                                <VerticalStackLayout Spacing="6">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <Label Text="正方观点" FontAttributes="Bold" TextColor="#1985DB" />
+                                        <Label Grid.Column="1" Text="{Binding Debate.Affirmative.SupportCount, StringFormat='支持 {0} 人'}" TextColor="#1985DB" />
+                                    </Grid>
+                                    <ProgressBar Progress="{Binding Debate.AffirmativePercentage, Converter={StaticResource PercentageToProgressConverter}}" ProgressColor="#1985DB" BackgroundColor="#D9EAF7" HeightRequest="8" />
+                                    <Label Text="{Binding Debate.Affirmative.Opinion}" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}" />
+                                    <Label Text="{Binding Debate.Affirmative.DebaterCount, StringFormat='辩手：{0}'}" FontSize="12" TextColor="{AppThemeBinding Light=#666666, Dark=#BBBBBB}" />
+                                    <CollectionView ItemsSource="{Binding Debate.Affirmative.Participants}" HeightRequest="86" SelectionMode="None">
+                                        <CollectionView.ItemsLayout>
+                                            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                                        </CollectionView.ItemsLayout>
+                                        <CollectionView.ItemTemplate>
+                                            <DataTemplate x:DataType="models:DebateParticipant">
+                                                <VerticalStackLayout WidthRequest="54" Spacing="3" HorizontalOptions="Center">
+                                                    <Border Padding="0" Stroke="#1985DB" StrokeThickness="1" HorizontalOptions="Center">
+                                                        <Border.StrokeShape><RoundRectangle CornerRadius="20" /></Border.StrokeShape>
+                                                        <Image Source="{Binding AvatarSource}" WidthRequest="38" HeightRequest="38" Aspect="AspectFill">
+                                                            <Image.GestureRecognizers>
+                                                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}" CommandParameter="{Binding UserId}" />
+                                                            </Image.GestureRecognizers>
+                                                        </Image>
+                                                    </Border>
+                                                    <Label Text="{Binding Username}" FontSize="10" MaxLines="1" LineBreakMode="TailTruncation" HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}" />
+                                                </VerticalStackLayout>
+                                            </DataTemplate>
+                                        </CollectionView.ItemTemplate>
+                                    </CollectionView>
+                                    <Button Text="支持正方" Command="{Binding SubmitDebateVoteCommand}" CommandParameter="{Binding Debate.Affirmative.Stand}" IsVisible="{Binding Debate.Affirmative.CanVote}" IsEnabled="{Binding IsSubmittingDebateVote, Converter={StaticResource InvertedBoolConverter}}" BackgroundColor="#1985DB" TextColor="White" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Border Padding="10" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="#F2D0D0" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
+                                <VerticalStackLayout Spacing="6">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <Label Text="反方观点" FontAttributes="Bold" TextColor="#D64545" />
+                                        <Label Grid.Column="1" Text="{Binding Debate.Negative.SupportCount, StringFormat='支持 {0} 人'}" TextColor="#D64545" />
+                                    </Grid>
+                                    <ProgressBar Progress="{Binding Debate.NegativePercentage, Converter={StaticResource PercentageToProgressConverter}}" ProgressColor="#D64545" BackgroundColor="#F5DEDE" HeightRequest="8" />
+                                    <Label Text="{Binding Debate.Negative.Opinion}" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}" />
+                                    <Label Text="{Binding Debate.Negative.DebaterCount, StringFormat='辩手：{0}'}" FontSize="12" TextColor="{AppThemeBinding Light=#666666, Dark=#BBBBBB}" />
+                                    <CollectionView ItemsSource="{Binding Debate.Negative.Participants}" HeightRequest="86" SelectionMode="None">
+                                        <CollectionView.ItemsLayout>
+                                            <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                                        </CollectionView.ItemsLayout>
+                                        <CollectionView.ItemTemplate>
+                                            <DataTemplate x:DataType="models:DebateParticipant">
+                                                <VerticalStackLayout WidthRequest="54" Spacing="3" HorizontalOptions="Center">
+                                                    <Border Padding="0" Stroke="#D64545" StrokeThickness="1" HorizontalOptions="Center">
+                                                        <Border.StrokeShape><RoundRectangle CornerRadius="20" /></Border.StrokeShape>
+                                                        <Image Source="{Binding AvatarSource}" WidthRequest="38" HeightRequest="38" Aspect="AspectFill">
+                                                            <Image.GestureRecognizers>
+                                                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}" CommandParameter="{Binding UserId}" />
+                                                            </Image.GestureRecognizers>
+                                                        </Image>
+                                                    </Border>
+                                                    <Label Text="{Binding Username}" FontSize="10" MaxLines="1" LineBreakMode="TailTruncation" HorizontalTextAlignment="Center" TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}" />
+                                                </VerticalStackLayout>
+                                            </DataTemplate>
+                                        </CollectionView.ItemTemplate>
+                                    </CollectionView>
+                                    <Button Text="支持反方" Command="{Binding SubmitDebateVoteCommand}" CommandParameter="{Binding Debate.Negative.Stand}" IsVisible="{Binding Debate.Negative.CanVote}" IsEnabled="{Binding IsSubmittingDebateVote, Converter={StaticResource InvertedBoolConverter}}" BackgroundColor="#D64545" TextColor="White" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Padding="15"
                         StrokeShape="{RoundRectangle CornerRadius=5}"
                         Stroke="#D9EAF7"
                         BackgroundColor="{AppThemeBinding Light=#F5FAFF, Dark=#263746}"
                         IsVisible="{Binding HasPoll}">
-                    <VerticalStackLayout Spacing="10">
-                        <Label Text="投票"
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="投票"
                                FontSize="17"
                                FontAttributes="Bold"
                                TextColor="#1985DB"/>
-                        <Label Text="{Binding Poll.Summary}"
+                            <Label Text="{Binding Poll.Summary}"
                                FontSize="12"
                                TextColor="{AppThemeBinding Light=#555555, Dark=#DDDDDD}" FontAttributes="Bold"/>
-                        <Label Text="{Binding Poll.EndTimeText}"
+                            <Label Text="{Binding Poll.EndTimeText}"
                                FontSize="12"
                                IsVisible="{Binding Poll.EndTimeText, Converter={StaticResource StringNotNullToBoolConverter}}"
                                TextColor="#C56A00" FontAttributes="Bold"/>
-                        <CollectionView ItemsSource="{Binding Poll.Options}" SelectionMode="None">
-                            <CollectionView.ItemTemplate>
-                                <DataTemplate x:DataType="models:PollOption">
-                                    <VerticalStackLayout Spacing="4" Padding="0,5">
-                                        <Grid ColumnDefinitions="Auto,* ,Auto" ColumnSpacing="8">
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                            <CollectionView ItemsSource="{Binding Poll.Options}" SelectionMode="None">
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:PollOption">
+                                        <VerticalStackLayout Spacing="4" Padding="0,5">
+                                            <Grid ColumnDefinitions="Auto,* ,Auto" ColumnSpacing="8">
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                                       IsEnabled="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.Poll.CanVote}"
                                                       IsVisible="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.Poll.CanVote}"
                                                       CheckedChanged="PollOption_CheckedChanged"/>
-                                            <VerticalStackLayout Grid.Column="1" Spacing="3">
-                                                <Image Source="{Binding ImageUrl}"
-                                                       HeightRequest="90"
-                                                       Aspect="AspectFit"
-                                                       IsVisible="{Binding ImageUrl, Converter={StaticResource StringNotNullToBoolConverter}}"/>
-                                                <Label Text="{Binding Text}"
+                                                <VerticalStackLayout Grid.Column="1" Spacing="3">
+                                                      <Image Source="{Binding ImageSource}"
+                                                         HeightRequest="90"
+                                                         IsVisible="{Binding ImageUrl, Converter={StaticResource StringNotNullToBoolConverter}}">
+                                                         <Image.GestureRecognizers>
+                                                             <TapGestureRecognizer Tapped="PollOptionImage_Tapped"/>
+                                                         </Image.GestureRecognizers>
+                                                     </Image>
+                                                    <Label Text="{Binding Text}"
                                                        FontSize="13"
                                                        LineBreakMode="WordWrap"
                                                        TextColor="{AppThemeBinding Light=#222222, Dark=White}"/>
-                                                <ProgressBar Progress="{Binding Percentage, Converter={StaticResource PercentageToProgressConverter}}"
+                                                    <ProgressBar Progress="{Binding Percentage, Converter={StaticResource PercentageToProgressConverter}}"
                                                              ProgressColor="#1985DB"
                                                              BackgroundColor="{AppThemeBinding Light=#D9EAF7, Dark=#40566B}"
                                                              HeightRequest="8"
                                                              VerticalOptions="Center"
                                                              Margin="0,2,0,0"/>
-                                            </VerticalStackLayout>
-                                            <Label Grid.Column="2"
+                                                </VerticalStackLayout>
+                                                <Label Grid.Column="2"
                                                    Text="{Binding Percentage, StringFormat='{0:F2}%'}"
                                                    FontSize="12"
                                                    VerticalOptions="Center"
                                                    TextColor="#1985DB"/>
-                                        </Grid>
-                                        <Label Text="{Binding VoteCount, StringFormat='{0} 票'}"
+                                            </Grid>
+                                            <Label Text="{Binding VoteCount, StringFormat='{0} 票'}"
                                                FontSize="11"
                                                Margin="38,0,0,0"
                                                TextColor="{AppThemeBinding Light=#888888, Dark=#BBBBBB}"/>
-                                    </VerticalStackLayout>
-                                </DataTemplate>
-                            </CollectionView.ItemTemplate>
-                        </CollectionView>
-                        <Label Text="{Binding Poll.Notice}"
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                            <Label Text="{Binding Poll.Notice}"
                                FontSize="12"
                                IsVisible="{Binding Poll.Notice, Converter={StaticResource StringNotNullToBoolConverter}}"
                                TextColor="#C56A00" FontAttributes="Bold"/>
-                        <Button Text="提交投票"
+                            <Button Text="提交投票"
                                 Command="{Binding SubmitPollCommand}"
                                 IsVisible="{Binding Poll.CanVote}"
                                 Style="{StaticResource MordenButtonStyle}"/>
-                    </VerticalStackLayout>
-                </Border>
+                        </VerticalStackLayout>
+                    </Border>
 
-                <!--  新增：点评（评论）部分 -->
-                <Border Padding="15" 
+                    <!--  新增：点评部分 -->
+                    <Border Padding="15" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#E6F3FF" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}"
                     IsVisible="{Binding HasComments}">
-                    <VerticalStackLayout Spacing="10">
-                        <!--  可点击的标题栏 - 展开/收回 -->
-                        <VerticalStackLayout.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ToggleCommentsExpandedCommand}"/>
-                        </VerticalStackLayout.GestureRecognizers>
+                        <VerticalStackLayout Spacing="10">
+                            <!--  可点击的标题栏 - 展开/收回 -->
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleCommentsExpandedCommand}"/>
+                            </VerticalStackLayout.GestureRecognizers>
 
-                        <Grid ColumnDefinitions="100,*">
-                            <!-- 标题 -->
-                            <Label Text="💬 点评" 
+                            <Grid ColumnDefinitions="100,*">
+                                <!-- 标题 -->
+                                <HorizontalStackLayout>
+                                    <Label Text="&#xe90a;" FontSize="18" FontAttributes="Bold" TextColor="#1985DB" FontFamily="Segoe Fluent Icons"/>
+                                    <Label Text="点评" 
                                FontSize="16" 
                                FontAttributes="Bold"
-                               TextColor="#1985DB"    />
-                            <!--  展开/收回符号 -->
-                            <Label Text="{Binding AreCommentsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
+                               TextColor="#1985DB" Margin="5,0,0,0"/>
+                                </HorizontalStackLayout>
+                                <!--  展开/收回符号 -->
+                                <Label Text="{Binding AreCommentsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
                            FontSize="30" 
                                TextColor="#1985DB" HorizontalOptions="End" Margin="0,-5,0,0" Grid.Column="1"/>
-                        </Grid>
+                            </Grid>
 
-                        <!-- 评论列表（根据展开状态控制可见性）-->
-                        <CollectionView ItemsSource="{Binding Comments}"
+                            <!-- 点评列表（根据展开状态控制可见性）-->
+                            <CollectionView ItemsSource="{Binding Comments}"
                                     SelectionMode="None"
                                     IsVisible="{Binding AreCommentsExpanded}">
-                            <CollectionView.ItemTemplate>
-                                <DataTemplate x:DataType="models:CommentInfo">
-                                    <VerticalStackLayout Padding="0,8" Spacing="5" Margin="0,0,0,10" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
-                                        <!-- 评论者信息行 -->
-                                        <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
-                                            <!-- 头像 -->
-                                            <Frame CornerRadius="16" Padding="0" HasShadow="False" BorderColor="Transparent">
-                                                 <Image Source="{Binding AvatarSource}"
-                                                   WidthRequest="32"
-                                                   HeightRequest="32"
-                                                   Aspect="AspectFill"/>
-                                            </Frame>
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:CommentInfo">
+                                        <VerticalStackLayout Padding="0,8" Spacing="5" Margin="0,0,0,10">
+                                            <!-- 评论者信息行 -->
+                                            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                                                <!-- 头像 -->
+                                                <Border Padding="0" Stroke="#1985DB" StrokeThickness="2" HeightRequest="32">
+                                                    <Border.StrokeShape>
+                                                        <RoundRectangle CornerRadius="14" />
+                                                    </Border.StrokeShape>
+                                                    <Image Source="{Binding AvatarSource}" Aspect="AspectFill" HeightRequest="28" WidthRequest="28">
+                                                        <Image.GestureRecognizers>
+                                                            <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}"
+                                                                                   CommandParameter="{Binding UserId}"/>
+                                                        </Image.GestureRecognizers>
+                                                    </Image>
+                                                </Border>
 
-                                            <!-- 用户名和时间 -->
-                                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-                                                <Label Text="{Binding Username}"
-                                                   FontAttributes="Bold"
-                                                   FontSize="13"
-                                                   TextColor="#1985DB"/>
-                                                <Label Text="{Binding Timestamp}"
-                                                   FontSize="11"
-                                                   TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"/>
-                                            </VerticalStackLayout>
-                                        </HorizontalStackLayout>
+                                                <!-- 用户名和时间 -->
+                                                <VerticalStackLayout Spacing="2" Margin="0,5,0,0">
+                                                    <Label Text="{Binding Username}" FontAttributes="Bold" FontSize="14" TextColor="#1985DB"/>
+                                                    <HorizontalStackLayout>
+                                                        <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                        <Label Text="{Binding Timestamp,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" FontSize="14" Margin="5,0,0,0"/>
+                                                    </HorizontalStackLayout>
+                                                </VerticalStackLayout>
+                                            </HorizontalStackLayout>
 
-                                        <!-- 评论文本 -->
-                                        <Label Text="{Binding CommentText}"
-                                           FontSize="12"
-                                           LineBreakMode="WordWrap"
-                                           Margin="40,0,0,0"
-                                           TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
+                                             <!-- 评论文本 -->
+                                             <Label Text="{Binding CommentText}"
+                                                    FontSize="13"
+                                                    TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}"
+                                                    Margin="3,0,0,0" />
 
-                                        <!-- 分隔线 -->
-                                        <BoxView HeightRequest="0.5" 
+                                            <!-- 分隔线 -->
+                                            <BoxView HeightRequest="0.5" 
                                              Color="{AppThemeBinding Light=#E0E0E0, Dark=#404040}"
                                              Margin="0,5,0,0"/>
-                                    </VerticalStackLayout>
-                                </DataTemplate>
-                            </CollectionView.ItemTemplate>
-                        </CollectionView>
-                    </VerticalStackLayout>
-                </Border>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                        </VerticalStackLayout>
+                    </Border>
 
-                <!--  新增：评分部分 -->
-                <Border Padding="15" 
+                    <!--  新增：评分部分 -->
+                    <Border Padding="15" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#FFF0F5" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=#FFF8FC, Dark=#3D2D3D}"
                     IsVisible="{Binding HasRatings}">
-                    <VerticalStackLayout Spacing="10">
-                        <!--  可点击的标题栏 - 展开/收回 -->
-                        <VerticalStackLayout.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ToggleRatingsExpandedCommand}"/>
-                        </VerticalStackLayout.GestureRecognizers>
+                        <VerticalStackLayout Spacing="10">
+                            <!--  可点击的标题栏 - 展开/收回 -->
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleRatingsExpandedCommand}"/>
+                            </VerticalStackLayout.GestureRecognizers>
 
-                        <!-- 标题和总数 -->
-                        <Grid ColumnDefinitions="100,*">
-                            <HorizontalStackLayout>
-                                <Label Text="⭐ " 
-                               FontSize="30" 
-                               TextColor="#C71585"
-                               Margin="0,-10,0,0"/>
-                                <Label Text="评分" 
+                            <!-- 标题和总数 -->
+                            <Grid ColumnDefinitions="100,*">
+                                <HorizontalStackLayout>
+                                    <Label Text="&#xe735;"  FontSize="20" TextColor="#C71585" FontFamily="Segoe Fluent Icons" />
+                                    <Label Text="评分" 
                                FontSize="16" 
                                FontAttributes="Bold"
                                TextColor="#C71585"
-                               HorizontalOptions="Start"/>
-                                <Label Text="{Binding RatingSummaryData.TotalRatingCount, StringFormat='({0} 人)'}"
+                               HorizontalOptions="Start" Margin="5,0,0,0"/>
+                                    <Label Text="{Binding RatingSummaryData.TotalRatingCount, StringFormat='({0} 人)'}"
                                FontSize="14"
                                TextColor="#C71585" Margin=" 5,0,0,0" />
 
-                                <!-- 查看全部链接 -->
-                                <Label Text="查看全部"
-                            IsVisible="{Binding RatingSummaryData.ViewAllRatingsUrl, Converter={StaticResource StringNotNullToBoolConverter}}"
-                            FontSize="12"
-                            TextColor="#1985DB"
-                            TextDecorations="Underline" Margin=" 20,2,0,0" >
-                                    <Label.GestureRecognizers>
-                                        <TapGestureRecognizer/>
-                                    </Label.GestureRecognizers>
-                                </Label>
-                            </HorizontalStackLayout>
+                                </HorizontalStackLayout>
 
-                            <!--  展开/收回符号 -->
-                            <Label Text="{Binding AreRatingsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
+                                <!--  展开/收回符号 -->
+                                <Label Text="{Binding AreRatingsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
                                FontSize="30" 
                                TextColor="#C71585"
  HorizontalOptions="End" Margin="0,-5,0,0" Grid.Column="1"/>
-                        </Grid>
+                            </Grid>
 
-                        <!-- 评分详情列表（根据展开状态控制可见性）-->
-                        <CollectionView ItemsSource="{Binding RatingSummaryData.RatingDetails}"
+                            <!-- 评分详情列表（根据展开状态控制可见性）-->
+                            <CollectionView ItemsSource="{Binding RatingSummaryData.RatingDetails}"
                                     SelectionMode="None"
                                     IsVisible="{Binding AreRatingsExpanded}">
-                            <CollectionView.ItemTemplate>
-                                <DataTemplate x:DataType="models:RatingInfo">
-                                    <VerticalStackLayout Padding="0,8" Spacing="5" Margin="0,0,0,8" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
-                                        <!-- 评分者信息行 -->
-                                        <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
-                                            <!-- 头像 -->
-                                            <Frame CornerRadius="14" Padding="0" HasShadow="False" BorderColor="Transparent">
-                                                 <Image Source="{Binding AvatarSource}"
-                                                   WidthRequest="28"
-                                                   HeightRequest="28"
-                                                   Aspect="AspectFill"/>
-                                            </Frame>
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:RatingInfo">
+                                        <VerticalStackLayout Padding="0,8" Spacing="5" Margin="0,0,0,8">
+                                            <!-- 评分者信息行 -->
+                                            <Grid ColumnDefinitions="Auto,*" VerticalOptions="Center">
+                                                <!-- 头像 -->
+                                                <Border Padding="0" Stroke="#C71585" StrokeThickness="2" HeightRequest="32" >
+                                                    <Border.StrokeShape>
+                                                        <RoundRectangle CornerRadius="14" />
+                                                    </Border.StrokeShape>
+                                                    <Image Source="{Binding AvatarSource}" WidthRequest="28" HeightRequest="28" Aspect="AspectFill">
+                                                        <Image.GestureRecognizers>
+                                                            <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}"
+                                                                                   CommandParameter="{Binding UserId}"/>
+                                                        </Image.GestureRecognizers>
+                                                    </Image>
+                                                </Border>
+                                                <Grid ColumnDefinitions="*,Auto" Grid.Column="1">
+                                                    <!-- 用户名 -->
+                                                    <Label Text="{Binding Username}"
+                                                   FontAttributes="Bold"
+                                                   FontSize="14"
+                                                   TextColor="#C71585"
+                                                   Margin="5,5,0,0"/>
+                                                    <HorizontalStackLayout Grid.Column="1" Spacing="2" Margin="0,5,0,0" HorizontalOptions="End">
+                                                        <Label Text="&#xe787;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" Margin="0,2,0,0"/>
+                                                        <Label Text="{Binding RatingTime}" FontSize="13" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" Margin="2,0,0,0"/>
+                                                    </HorizontalStackLayout>
+                                                </Grid>
+                                            </Grid>
 
-                                            <!-- 用户名 -->
-                                            <Label Text="{Binding Username}"
-                                               FontAttributes="Bold"
-                                               FontSize="12"
-                                               TextColor="#C71585"
-                                               VerticalOptions="Center"/>
-                                        </HorizontalStackLayout>
-
-                                        <!-- 评分内容 -->
-                                        <Label Text="{Binding RatingContent}"
-                                           FontSize="11"
+                                            <!-- 评分内容 -->
+                                            <Label Text="{Binding RatingContent}"
+                                           FontSize="13"
                                            TextColor="{AppThemeBinding Light=#666666, Dark=#B0B0B0}"
-                                           Margin="36,0,0,0"
+                                           Margin="3,0,0,0"
                                            LineBreakMode="WordWrap"/>
-                                    </VerticalStackLayout>
-                                </DataTemplate>
-                            </CollectionView.ItemTemplate>
-                        </CollectionView>
-                    </VerticalStackLayout>
-                </Border>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                            
+                            <!-- 评分汇总信息 -->
+                             <Label Text="{Binding RatingSummaryData.SummaryText}"
+                                    FontSize="14" TextColor="#C71585" LineBreakMode="WordWrap" HorizontalOptions="Fill" Margin="3,5,0,0"/>
+                        </VerticalStackLayout>
+                    </Border>
 
-                <!--  操作面板 -->
-                <Border Padding="10" 
+                    <!-- 作者信息 -->
+                    <Border Padding="15" StrokeShape="{RoundRectangle CornerRadius=14}" Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}" StrokeThickness="1" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
+                        <VerticalStackLayout Spacing="5">
+                            <HorizontalStackLayout>
+                                <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                <Label Text="{Binding PostTime,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="14" Margin="5,0,0,0"/>
+
+                                <Label Text="ID" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="15"  VerticalOptions="Center" Margin="15,0,0,0"/>
+                                <Label Text="{Binding ThreadID}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="14" Margin="5,0,0,0"/>
+                                
+                                <Label Text="&#xe946;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center" Margin="15,0,0,0"/>
+                                <Label Text="{Binding OtherIfm}" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" FontSize="14" Margin="5,0,0,0"/>
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!--  操作面板 -->
+                    <Border Padding="10" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#d6ffd1" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=#e9ffe6, Dark=#2D3D2D}" IsVisible="{Binding HasContent}">
-                    <Grid>
-                        <HorizontalStackLayout HorizontalOptions="End">
-                            <!-- 收藏按钮 -->
-                            <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Command="{Binding FavoriteCommand}" Margin="0,0,10,0">
-                                <Button.ImageSource>
-                                    <FontImageSource Glyph="&#xe734;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
-                                </Button.ImageSource>
-                            </Button>
-                            <!-- 分享按钮 -->
-                            <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Command="{Binding ShareBtnCommand}">
-                                <Button.ImageSource>
-                                    <FontImageSource Glyph="&#xe72d;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
-                                </Button.ImageSource>
-                            </Button>
-                        </HorizontalStackLayout>
+                        <Grid>
+                            <HorizontalStackLayout HorizontalOptions="Start">
+                                <Button Style="{StaticResource BottomNaviButtonStyle}" Text="选择&#x0A;正文" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Command="{Binding OpenTextSelectionCommand}" IsVisible="{Binding HasContent}" />
+                            </HorizontalStackLayout>
+                            <HorizontalStackLayout HorizontalOptions="End">
+                                <!-- 收藏按钮 -->
+                                <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Command="{Binding FavoriteCommand}" Margin="0,0,10,0">
+                                    <Button.ImageSource>
+                                        <FontImageSource Glyph="&#xe734;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
+                                    </Button.ImageSource>
+                                </Button>
+                                <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Margin="0,0,10,0" IsVisible="{Binding CanBlockAuthor}" Command="{Binding BlockUserCommand}" CommandParameter="{Binding ThreadAuthorInfo.UserId}" >
+                                    <Button.ImageSource>
+                                        <FontImageSource Glyph="&#xe8f8;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
+                                    </Button.ImageSource>
+                                </Button>
+                                <Button Style="{StaticResource BottomNaviButtonStyle}" HeightRequest="45" WidthRequest="45" CornerRadius="10" Margin="0,0,10,0" IsVisible="{Binding CanReportAuthor}" Command="{Binding ReportAuthorCommand}">
+                                    <Button.ImageSource>
+                                        <FontImageSource Glyph="&#xe7ba;" Size="Medium" Color="{AppThemeBinding Light=DodgerBlue, Dark=LightBlue}" FontFamily="Segoe Fluent Icons"/>
+                                    </Button.ImageSource>
+                                </Button>
+                            </HorizontalStackLayout>
 
-                    </Grid>
-                </Border>
-                
-                <!--  新增：回帖部分 -->
-                <Border x:Name="RepliesBorder" Padding="15" 
+                        </Grid>
+                    </Border>
+
+                    <Border IsVisible="{Binding HasStandFilter}"
+                            Padding="10"
+                            Stroke="{AppThemeBinding Light=#D7E4F2, Dark=#3B4B5E}"
+                            StrokeThickness="1"
+                            StrokeShape="{RoundRectangle CornerRadius=10}"
+                            BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#202938}">
+                        <VerticalStackLayout Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Label Text="按立场筛选"
+                                       FontSize="14"
+                                       FontAttributes="Bold"
+                                       TextColor="{AppThemeBinding Light=#333333, Dark=#FFFFFF}"
+                                       VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                       Text="{Binding SelectedStandFilterLabel, StringFormat='当前：{0}'}"
+                                       FontSize="12"
+                                       TextColor="{AppThemeBinding Light=#666666, Dark=#B0B0B0}"
+                                       VerticalOptions="Center" />
+                            </Grid>
+                            <FlexLayout Direction="Row" Wrap="Wrap" JustifyContent="Start" AlignItems="Center">
+                                <Button Text="全部" Command="{Binding SelectStandFilterCommand}" CommandParameter="{x:Null}"
+                                        Style="{StaticResource MordenButtonStyle}" Margin="0,0,6,0" />
+                                <Button Text="正方" Command="{Binding SelectStandFilterCommand}" CommandParameter="1"
+                                        Style="{StaticResource MordenButtonStyle}" Margin="0,0,6,0" />
+                                <Button Text="反方" Command="{Binding SelectStandFilterCommand}" CommandParameter="2"
+                                        Style="{StaticResource MordenButtonStyle}" Margin="0,0,6,0" />
+                                <Button Text="中立" Command="{Binding SelectStandFilterCommand}" CommandParameter="0" Style="{StaticResource MordenButtonStyle}" />
+                            </FlexLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!--  回帖部分 -->
+                    <Border x:Name="RepliesBorder" Padding="15" 
                     StrokeShape="{RoundRectangle CornerRadius=5}" 
                     Stroke="#F0E68C" 
                     StrokeThickness="1"
                     BackgroundColor="{AppThemeBinding Light=#FFFACD, Dark=#3D3D2D}"
                     IsVisible="{Binding HasReplies}">
-                    <VerticalStackLayout Spacing="12">
-                        <!--  可点击的标题栏 - 展开/收回 -->
-                        <VerticalStackLayout.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ToggleRepliesExpandedCommand}"/>
-                        </VerticalStackLayout.GestureRecognizers>
+                        <VerticalStackLayout Spacing="12">
+                            <!--  可点击的标题栏 - 展开/收回 -->
+                            <VerticalStackLayout.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleRepliesExpandedCommand}"/>
+                            </VerticalStackLayout.GestureRecognizers>
 
-                        <!-- 标题和总数 -->
-                        <Grid ColumnDefinitions="120,*">
-                            <HorizontalStackLayout>
-                                <Label Text="📝 " 
-                               FontSize="22" 
-                               Margin="0,-2,0,0"/>
-                                <Label Text="回帖" 
-                               FontSize="16" 
-                               FontAttributes="Bold"
-                               TextColor="#D2691E"/>
-                                <Label Text="{Binding ReplyList.Count, StringFormat='(当前页面 {0} 条)'}"
-                               FontSize="14"
-                               TextColor="#D2691E" Margin="5,0,0,0" />
-                            </HorizontalStackLayout>
+                            <!-- 标题和总数 -->
+                            <Grid ColumnDefinitions="120,*">
+                                <HorizontalStackLayout>
+                                    <Label Text="&#xe9a4;" FontSize="22" FontAttributes="Bold" TextColor="#D2691E" FontFamily="Segoe Fluent Icons"/>
+                                    <Label Text="回帖"  FontSize="16"  FontAttributes="Bold" TextColor="#D2691E" Margin="5,0,0,0"/>
+                                    <Label Text="{Binding ReplyList.Count, StringFormat='(当前页 {0} 条)'}" FontSize="14" TextColor="#D2691E" Margin="5,0,0,0" />
+                                </HorizontalStackLayout>
 
-                            <!--  展开/收回符号 -->
-                            <Label Text="{Binding AreRepliesExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
+                                <!--  展开/收回符号 -->
+                                <Label Text="{Binding AreRepliesExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
                                FontSize="30" 
                                TextColor="#D2691E"
                                HorizontalOptions="End" Margin="0,-5,0,0" Grid.Column="1"/>
-                        </Grid>
+                            </Grid>
 
-                        <!-- 回帖列表（根据展开状态控制可见性）-->
-                        <CollectionView ItemsSource="{Binding ReplyList}"
+                            <!-- 回帖列表（根据展开状态控制可见性）-->
+                            <CollectionView ItemsSource="{Binding ReplyList}"
                                     SelectionMode="None"
                                     IsVisible="{Binding AreRepliesExpanded}">
-                            <CollectionView.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="12" 
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="12" 
                                         Margin="0,0,0,12"
                                         StrokeShape="{RoundRectangle CornerRadius=5}" 
                                         Stroke="#DAA520" 
                                         StrokeThickness="1"
                                         BackgroundColor="{AppThemeBinding Light=#FFFEF0, Dark=#2D2D1E}">
-                                        <VerticalStackLayout Spacing="8">
-                                            <!-- 2. 用户信息行 -->
-                                            <Grid ColumnDefinitions="200,*">
-                                                <HorizontalStackLayout Spacing="8" Padding="0,5,0,0">
-                                                    <!-- 头像 -->
-                                                    <Frame CornerRadius="20" Padding="0" HasShadow="False" BorderColor="#D2691E">
-                                                         <Image Source="{Binding AvatarSource}"
-                                                     WidthRequest="38"
-                                                     HeightRequest="38"
-                                                     Aspect="AspectFill"/>
-                                                    </Frame>
+                                            <VerticalStackLayout Spacing="8">
+                                                <Grid IsVisible="{Binding HasDebateSupport}" ColumnDefinitions="*,Auto">
+                                                    <Label Text="{Binding DebateStand}"
+                                                           FontSize="12"
+                                                           FontAttributes="Bold"
+                                                           TextColor="{AppThemeBinding Light=#666666, Dark=#B8B8B8}">
+                                                        <Label.Triggers>
+                                                            <DataTrigger TargetType="Label" Binding="{Binding DebateStand}" Value="正方">
+                                                                <Setter Property="TextColor" Value="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger TargetType="Label" Binding="{Binding DebateStand}" Value="反方">
+                                                                <Setter Property="TextColor" Value="{AppThemeBinding Light=#D64545, Dark=#F08080}" />
+                                                            </DataTrigger>
+                                                        </Label.Triggers>
+                                                    </Label>
+                                                    <Button Grid.Column="1"
+                                                            IsVisible="{Binding CanSupportDebateButton}"
+                                                            Text="{Binding DebateSupportCount, StringFormat='支持 {0}'}"
+                                                            Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.SupportDebateReplyCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            IsEnabled="{Binding CanSupportDebateReply}"
+                                                            Padding="10,4"
+                                                            FontSize="12"
+                                                            CornerRadius="12"
+                                                            BackgroundColor="{AppThemeBinding Light=#EEEEEE, Dark=#383838}"
+                                                            TextColor="{AppThemeBinding Light=#666666, Dark=#B8B8B8}">
+                                                        <Button.Triggers>
+                                                            <DataTrigger TargetType="Button" Binding="{Binding DebateStand}" Value="正方">
+                                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#E8F3FF, Dark=#253B52}" />
+                                                                <Setter Property="TextColor" Value="{AppThemeBinding Light=#1985DB, Dark=#8CC8FF}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger TargetType="Button" Binding="{Binding DebateStand}" Value="反方">
+                                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#FCE8E8, Dark=#4A2929}" />
+                                                                <Setter Property="TextColor" Value="{AppThemeBinding Light=#D64545, Dark=#F08080}" />
+                                                            </DataTrigger>
+                                                        </Button.Triggers>
+                                                    </Button>
+                                                </Grid>
+                                                <!-- 2. 用户信息行 -->
+                                                <Grid ColumnDefinitions="200,*">
+                                                    <HorizontalStackLayout Spacing="8" Padding="0,5,0,0">
+                                                        <!-- 头像 -->
+                                                        <Grid WidthRequest="42" HeightRequest="42">
+                                                            <Border Padding="0" Stroke="#D2691E" StrokeThickness="2">
+                                                                <Border.StrokeShape>
+                                                                    <RoundRectangle CornerRadius="20" />
+                                                                </Border.StrokeShape>
+                                                                <Image Source="{Binding AvatarSource}" WidthRequest="38" HeightRequest="38" Aspect="AspectFill">
+                                                                    <Image.GestureRecognizers>
+                                                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}"
+                                                                                               CommandParameter="{Binding UserId}"/>
+                                                                    </Image.GestureRecognizers>
+                                                                </Image>
+                                                            </Border>
+                                                            <Ellipse Fill="#28C840" WidthRequest="10" HeightRequest="10" HorizontalOptions="End" VerticalOptions="End" IsVisible="{Binding IsOnline}" Stroke="White" StrokeThickness="1"/>
+                                                        </Grid>
 
-                                                    <!-- 用户名和UID -->
-                                                    <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-                                                        <Label Text="{Binding Username}"
+                                                        <!-- 用户名和UID -->
+                                                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                                                            <Label Text="{Binding Username}"
                                                      FontAttributes="Bold"
                                                      FontSize="14"
                                                      TextColor="#D2691E"/>
-                                                        <Label Text="{Binding UserId, StringFormat='UID: {0}'}"
+                                                            <Label Text="{Binding UserId, StringFormat='UID: {0}'}"
                                                      FontSize="14"
                                                      TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"/>
-                                                    </VerticalStackLayout>
-                                                </HorizontalStackLayout>
+                                                        </VerticalStackLayout>
+                                                    </HorizontalStackLayout>
 
-                                                <!-- 1. 楼层号和时间信息行 -->
-                                                <Grid Grid.Column="1" Margin="5">
-                                                    <!-- 楼层号 -->
-                                                    <Label Text="{Binding FloorNumber}"
-                                           FontSize="14"
-                                           TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"
-                                           Grid.Column="2"
-                                           HorizontalOptions="End"
-                                           Margin="0,0,0,0"/>
+                                                    <!-- 1. 楼层号和时间信息行 -->
+                                                    <Grid Grid.Column="1" Margin="5">
+                                                        <!-- 楼层号 -->
+                                                        <HorizontalStackLayout HorizontalOptions="End" Spacing="6">
+                                                            <Label Text="{Binding FloorNumber}" FontSize="14" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" Margin="0,0,0,0"/>
+                                                            <Button Padding="2" HeightRequest="20" VerticalOptions="Start" BackgroundColor="Transparent" Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenReplyActionsCommand}" CommandParameter="{Binding .}" >
+                                                                <Button.ImageSource>
+                                                                    <FontImageSource Glyph="&#xe712;" Size="Medium" Color="#D2691E" FontFamily="Segoe Fluent Icons"/>
+                                                                </Button.ImageSource>
+                                                            </Button>
+                                                        </HorizontalStackLayout>
+                                                    </Grid>
                                                 </Grid>
-                                            </Grid>
-                                            <Grid ColumnDefinitions="120,*" Grid.Column="1">
-                                                <!-- IP属地 -->
-                                                <Label Text="{Binding IPLocation}" 
-                                           FontSize="14"
-                                            TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"/>
+                                                <Label Text="该用户已被你屏蔽。" IsVisible="{Binding IsBlocked}" TextColor="#999999" />
 
-                                                <!-- 发帖时间 -->
-                                                <Label Text="{Binding PostTime}"
-                                           FontSize="14"
-                                           TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"
-                                           Grid.Column="1"
-                                           Margin="10,0,0,0"/>
-                                            </Grid>
+                                                <!-- 用户等级信息 -->
+                                                <Label Text="{Binding UserLevel}" FontSize="14" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" LineBreakMode="WordWrap"/>
 
-                                             <Label Text="{Binding ReplyRewardText}"
+                                                <Label Text="{Binding ReplyRewardText}"
                                                     FontSize="12"
                                                     TextColor="#C56A00"
                                                     LineBreakMode="WordWrap"
                                                     IsVisible="{Binding ReplyRewardText, Converter={StaticResource StringNotNullToBoolConverter}}"
                                                     Margin="0,0,0,2" />
 
-                                            <!-- 3. 编辑状态（如有）-->
-                                            <Label Text="{Binding EditStatus}"
-                                               FontSize="10"
-                                               TextColor="#C71585"
-                                               ClassId="reply_edit_status"
-                                               IsVisible="{Binding EditStatus, Converter={StaticResource StringNotNullToBoolConverter}}"
-                                               Margin="0,5,0,0"/>
+                                                <!-- 3. 编辑状态（如有）-->
+                                                <HorizontalStackLayout IsVisible="{Binding EditStatus, Converter={StaticResource StringNotNullToBoolConverter}}" Margin="0,5,0,0">
+                                                    <Label Text="&#xe70f;" FontSize="14" TextColor="#C71585"  FontFamily="Segoe Fluent Icons" VerticalOptions="Center" />
+                                                    <Label Text="{Binding EditStatus}" TextColor="#C71585"  FontSize="13" LineBreakMode="WordWrap" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
+                                                <!-- 4. 回帖内容 - 使用 Behavior 动态渲染 ContentElements -->
+                                                <VerticalStackLayout Spacing="5" Padding="0" IsVisible="{Binding IsBlocked, Converter={StaticResource InvertedBoolConverter}}">
+                                                    <VerticalStackLayout.Behaviors>
+                                                        <local:ReplyContentRenderBehavior/>
+                                                    </VerticalStackLayout.Behaviors>
+                                                </VerticalStackLayout>
 
-                                            <!-- 4. 回帖内容 - 使用 Behavior 动态渲染 ContentElements -->
-                                            <VerticalStackLayout Spacing="5" Padding="0">
-                                                <VerticalStackLayout.Behaviors>
-                                                    <local:ReplyContentRenderBehavior/>
-                                                </VerticalStackLayout.Behaviors>
-                                            </VerticalStackLayout>
-
-                                            <!-- 5. 操作按钮 -->
-                                            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10" Margin="0,8,0,0" ClassId="reply_actions" IsVisible="{Binding CanReply}">
-                                                <Button Text="点评" 
+                                                <!-- 5. 操作按钮 -->
+                                                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10" Margin="0,8,0,0" ClassId="reply_actions" IsVisible="{Binding IsBlocked, Converter={StaticResource InvertedBoolConverter}}">
+                                                    <Button Text="点评" 
                                                     BackgroundColor="#D2691E" 
                                                     TextColor="White"
                                                     FontSize="12"
@@ -529,7 +794,7 @@
                                                     IsVisible="{Binding CanComment}"
                                                     Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenCommentCommand}"
                                                     CommandParameter="{Binding .}"/>
-                                                <Button Text="评分" 
+                                                    <Button Text="评分" 
                                                     BackgroundColor="#D2691E" 
                                                     TextColor="White"
                                                     FontSize="12"
@@ -538,7 +803,7 @@
                                                     IsVisible="{Binding CanRate}"
                                                     Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenRatingCommand}"
                                                     CommandParameter="{Binding .}"/>
-                                                <Button Text="编辑" 
+                                                    <Button Text="编辑" 
                                                     BackgroundColor="#D2691E" 
                                                     TextColor="White"
                                                     FontSize="12"
@@ -547,7 +812,7 @@
                                                     IsVisible="{Binding CanEdit}"
                                                     Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenEditReplyCommand}"
                                                     CommandParameter="{Binding .}"/>
-                                                <Button Text="回复" 
+                                                    <Button Text="回复" 
                                                     BackgroundColor="#D2691E" 
                                                     TextColor="White"
                                                     FontSize="12"
@@ -556,102 +821,183 @@
                                                     IsVisible="{Binding CanReply}" 
                                                         Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenReplyCommentCommand}"
 CommandParameter="{Binding .}"/>
-                                            </Grid>
+                                                </Grid>
 
-                                            <!-- 6. 回帖的评论部分（如有） -->
-                                            <Border Padding="10" 
+                                                <!-- 6. 回帖的点评部分（如有） -->
+                                                <Border Padding="10" 
                                                 Margin="0,8,0,0"
                                                 StrokeShape="{RoundRectangle CornerRadius=3}" 
                                                 Stroke="#E6F3FF" 
                                                 StrokeThickness="0.5"
                                                 BackgroundColor="{AppThemeBinding Light=#F9FBFD, Dark=#1E2D3D}"
                                                 IsVisible="{Binding HasComments}">
-                                                <VerticalStackLayout Spacing="5">
-                                                    <Label Text="💭 点评" 
-                                                       FontSize="11" 
+                                                    <VerticalStackLayout Spacing="5">
+                                                        <HorizontalStackLayout>
+                                                            <Label Text="&#xe90a;" FontSize="16" FontAttributes="Bold" TextColor="#1985DB" FontFamily="Segoe Fluent Icons"/>
+                                                            <Label Text="点评" 
+                                                       FontSize="13" 
                                                        FontAttributes="Bold"
-                                                       TextColor="#1985DB"/>
+                                                       TextColor="#1985DB" Margin="5,0,0,0"/>
+                                                        </HorizontalStackLayout>
 
-                                                    <CollectionView ItemsSource="{Binding Comments}"
+                                                        <CollectionView ItemsSource="{Binding Comments}"
                                                                 SelectionMode="None">
-                                                        <CollectionView.ItemTemplate>
-                                                            <DataTemplate x:DataType="models:CommentInfo">
-                                                                <VerticalStackLayout Spacing="3" Margin="0,0,0,5">
-                                                                    <Label Text="{Binding Username, StringFormat='{0}:'}"
-                                                                       FontSize="10"
-                                                                       FontAttributes="Bold"
-                                                                       TextColor="#1985DB"/>
-                                                                    <Label Text="{Binding CommentText}"
-                                                                       FontSize="10"
-                                                                       LineBreakMode="WordWrap"
-                                                                       Margin="10,0,0,0"
-                                                                       TextColor="{AppThemeBinding Light=#666666, Dark=#B0B0B0}"/>
-                                                                </VerticalStackLayout>
-                                                            </DataTemplate>
-                                                        </CollectionView.ItemTemplate>
-                                                    </CollectionView>
-                                                </VerticalStackLayout>
-                                            </Border>
+                                                            <CollectionView.ItemTemplate>
+                                                                <DataTemplate x:DataType="models:CommentInfo">
+                                                                    <VerticalStackLayout Spacing="3" Margin="0,0,0,5">
+                                                                        <Grid>
+                                                                            <Label Text="{Binding Username, StringFormat='{0}:'}" FontSize="13" FontAttributes="Bold" TextColor="#1985DB">
+                                                                                <Label.GestureRecognizers>
+                                                                                    <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}"
+                                                                                                           CommandParameter="{Binding UserId}"/>
+                                                                                </Label.GestureRecognizers>
+                                                                            </Label>
+                                                                            <HorizontalStackLayout HorizontalOptions="End" Margin="10,0,0,0">
+                                                                                <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                                <Label Text="{Binding Timestamp,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" FontSize="13" Margin="5,0,0,0"/>
+                                                                            </HorizontalStackLayout>
+                                                                        </Grid>
+                                                                         <Label Text="{Binding CommentText}"
+                                                                                FontSize="12"
+                                                                                TextColor="{AppThemeBinding Light=#333333, Dark=#DDDDDD}"
+                                                                                Margin="10,0,0,0" />
+                                                                    </VerticalStackLayout>
+                                                                </DataTemplate>
+                                                            </CollectionView.ItemTemplate>
+                                                        </CollectionView>
+                                                    </VerticalStackLayout>
+                                                </Border>
 
-                                            <!-- 7. 回帖的点评部分（如有） -->
-                                            <Border Padding="10" 
+                                                <!-- 7. 回帖的评分部分（如有） -->
+                                                <Border Padding="10" 
                                                 Margin="0,8,0,0"
                                                 StrokeShape="{RoundRectangle CornerRadius=3}" 
                                                 Stroke="#FFF0F5" 
                                                 StrokeThickness="0.5"
                                                 BackgroundColor="{AppThemeBinding Light=#FFF9FC, Dark=#3D1E3D}"
                                                 IsVisible="{Binding HasRatings}">
-                                                <VerticalStackLayout Spacing="5">
-                                                    <Label Text="⭐ 评分" 
-                                                       FontSize="11" 
+                                                    <VerticalStackLayout Spacing="5">
+                                                        <HorizontalStackLayout>
+                                                            <Label Text="&#xe735;"  FontSize="16" TextColor="#C71585" FontFamily="Segoe Fluent Icons"/>
+                                                            <Label Text="评分" 
+                                                       FontSize="13" 
                                                        FontAttributes="Bold"
-                                                       TextColor="#C71585"/>
+                                                       TextColor="#C71585" Margin="5,0,0,0"/>
+                                                        </HorizontalStackLayout>
 
-                                                    <CollectionView ItemsSource="{Binding RatingSummary.RatingDetails}"
+                                                        <CollectionView ItemsSource="{Binding RatingSummary.RatingDetails}"
                                                                 SelectionMode="None">
-                                                        <CollectionView.ItemTemplate>
-                                                            <DataTemplate x:DataType="models:RatingInfo">
-                                                                <VerticalStackLayout Spacing="3" Margin="0,0,0,5">
-                                                                    <Label Text="{Binding Username, StringFormat='{0}:'}"
-                                                                       FontSize="10"
-                                                                       FontAttributes="Bold"
-                                                                       TextColor="#C71585"/>
-                                                                    <Label Text="{Binding RatingContent}"
-                                                                       FontSize="10"
+                                                            <CollectionView.ItemTemplate>
+                                                                <DataTemplate x:DataType="models:RatingInfo">
+                                                                    <VerticalStackLayout Spacing="3" Margin="0,0,0,5">
+                                                                        <Grid ColumnDefinitions="*,Auto">
+                                                                            <Label Text="{Binding Username, StringFormat='{0}:'}"
+                                                                             FontSize="13"
+                                                                             FontAttributes="Bold"
+                                                                             TextColor="#C71585">
+                                                                                <Label.GestureRecognizers>
+                                                                                    <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenUserProfileCommand}"
+                                                                                                             CommandParameter="{Binding UserId}"/>
+                                                                                </Label.GestureRecognizers>
+                                                                            </Label>
+                                                                            <HorizontalStackLayout Grid.Column="1" Spacing="2" Margin="10,0,0,0">
+                                                                                <Label Text="&#xe787;" FontSize="13" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                                                <Label Text="{Binding RatingTime}" FontSize="12" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"/>
+                                                                            </HorizontalStackLayout>
+                                                                        </Grid>
+                                                                        <Label Text="{Binding RatingContent}"
+                                                                       FontSize="12"
                                                                        LineBreakMode="WordWrap"
                                                                        Margin="10,0,0,0"
                                                                        TextColor="{AppThemeBinding Light=#666666, Dark=#B0B0B0}"/>
-                                                                </VerticalStackLayout>
-                                                            </DataTemplate>
-                                                        </CollectionView.ItemTemplate>
-                                                    </CollectionView>
-                                                </VerticalStackLayout>
-                                            </Border>
-                                        </VerticalStackLayout>
-                                    </Border>
-                                </DataTemplate>
-                            </CollectionView.ItemTemplate>
-                        </CollectionView>
-                    </VerticalStackLayout>
-                </Border>
+                                                                    </VerticalStackLayout>
+                                                                </DataTemplate>
+                                                            </CollectionView.ItemTemplate>
+                                                        </CollectionView>
+
+                                                        <Label Text="{Binding RatingSummary.SummaryText}" FontSize="13" TextColor="#C71585" LineBreakMode="WordWrap" HorizontalOptions="Fill" Margin="0,5,0,0"/>
+                                                    </VerticalStackLayout>
+                                                </Border>
+
+                                                <!-- 用户回帖的附加信息，例如IP属地和发帖时间等等 -->
+                                                <Grid ColumnDefinitions="120,*" IsVisible="{Binding IsBlocked, Converter={StaticResource InvertedBoolConverter}}">
+                                                    <!-- IP属地 -->
+                                                    <HorizontalStackLayout>
+                                                        <Label Text="&#xe946;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                        <Label Text="{Binding IPLocation}" FontSize="14" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" Margin="5,0,0,0"/>
+                                                    </HorizontalStackLayout>
+
+                                                    <!-- 发帖时间 -->
+                                                    <HorizontalStackLayout Grid.Column="1" Margin="10,0,0,0">
+                                                        <Label Text="&#xe787;" FontSize="15" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                        <Label Text="{Binding PostTime,StringFormat='{0:yyyy-MM-dd HH:mm}'}" TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}" FontSize="14" Margin="5,0,0,0"/>
+                                                    </HorizontalStackLayout>
+                                                </Grid>
+
+                                            </VerticalStackLayout>
+                                        </Border>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                        </VerticalStackLayout>
+                    </Border>
 
 
-                <ActivityIndicator IsRunning="{Binding IsLoading}"
+                    <ActivityIndicator IsRunning="{Binding IsLoading}"
                               IsVisible="{Binding IsLoading}"
                               Color="#1985DB"/>
 
-                <!-- 错误消息 -->
-                <Label Text="{Binding ErrorMessage}"
+                    <!-- 错误消息 -->
+                    <Label Text="{Binding ErrorMessage}"
                    TextColor="Red"
                    FontSize="12"
                    IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotNullToBoolConverter}}"/>
 
-            </VerticalStackLayout>
-        </ScrollView>
+                </VerticalStackLayout>
+            </ScrollView>
+        </RefreshView>
 
-        <!-- 页面中间短提示面板（预置，默认隐藏，由 ViewModel 控制显示/隐藏） -->
-        <AbsoluteLayout IsVisible="True" InputTransparent="True" Grid.Row="0" HorizontalOptions="Center" VerticalOptions="End">
-        <Border x:Name="TransientMessageFrame"
+        <!-- 页面右下角垂直悬浮的按钮 -->
+        <VerticalStackLayout HorizontalOptions="End"
+                             VerticalOptions="End"
+                             Spacing="10"
+                             Margin="0,0,18,18"
+                             Grid.Row="0"
+                             Grid.RowSpan="2"
+                             ZIndex="10">
+            <Button x:Name="BackToTopButton"
+                    Background="DodgerBlue"
+                    Clicked="BackToTopButton_Clicked"
+                    IsVisible="False"
+                    Style="{StaticResource BottomNaviButtonStyle}">
+                <Button.ImageSource>
+                    <FontImageSource Glyph="&#xE74a;" Size="Medium" Color="White" FontFamily="Segoe Fluent Icons"/>
+                </Button.ImageSource>
+            </Button>
+
+            <Button x:Name="RefreshButton"
+                    Background="DodgerBlue"
+                    Clicked="RefreshButton_Clicked"
+                    IsVisible="{OnPlatform Android=False, Default=True}"
+                    Style="{StaticResource BottomNaviButtonStyle}">
+                <Button.ImageSource>
+                    <FontImageSource Glyph="&#xE72C;" Size="Medium" Color="White" FontFamily="Segoe Fluent Icons"/>
+                </Button.ImageSource>
+            </Button>
+
+            <Button x:Name="PageJumpButton"
+                    Text="选择&#x0A;页码"
+                    Command="{Binding OpenPageJumpCommand}"
+                    Style="{StaticResource BottomNaviButtonStyle}"
+                    Background="DodgerBlue"
+                    LineBreakMode="WordWrap"
+                    TextColor="White"/>
+
+        </VerticalStackLayout>
+
+        <!-- 页面上的提示信息小面板（默认隐藏，由 ViewModel 控制显示/隐藏，动画显示，若干秒后动画隐藏） -->
+        <AbsoluteLayout IsVisible="True" InputTransparent="True" Grid.Row="0" Grid.RowSpan="2" HorizontalOptions="Center" VerticalOptions="End">
+            <Border x:Name="TransientMessageFrame"
                 Padding="10"
                 StrokeShape="{RoundRectangle CornerRadius=8}"
                 BackgroundColor="#CC000000"
@@ -659,15 +1005,15 @@ CommandParameter="{Binding .}"/>
                 Opacity="0"
                 HorizontalOptions="Center"
                 VerticalOptions="Center">
-            <Label Text="{Binding TransientMessageText}"
+                <Label Text="{Binding TransientMessageText}"
                    TextColor="White"
                    LineBreakMode="WordWrap"
                    HorizontalTextAlignment="Center"/>
-        </Border>
+            </Border>
         </AbsoluteLayout>
 
-        <!-- 图片全屏覆盖层（在当前页面之上，不进行页面导航） -->
-        <AbsoluteLayout x:Name="ImageOverlay" IsVisible="False" BackgroundColor="#CC000000" Grid.Row="0" InputTransparent="False">
+        <!-- 图片全屏预览的覆盖层-->
+        <AbsoluteLayout x:Name="ImageOverlay" IsVisible="False" BackgroundColor="#CC000000" Grid.Row="0" Grid.RowSpan="2" InputTransparent="False">
             <ContentView x:Name="OverlayImageContainer"
                          AbsoluteLayout.LayoutBounds="0,0,1,1"
                          AbsoluteLayout.LayoutFlags="All" />
@@ -710,7 +1056,7 @@ CommandParameter="{Binding .}"/>
             StrokeShape="{RoundRectangle CornerRadius=10}"
             IsVisible="{Binding CommentFormVisible}"
             Grid.Row="0"
-            Grid.RowSpan="2"
+            Grid.RowSpan="3"
             VerticalOptions="Center"
             HorizontalOptions="Center"
             WidthRequest="320"
@@ -784,7 +1130,7 @@ CommandParameter="{Binding .}"/>
             StrokeShape="{RoundRectangle CornerRadius=10}"
             IsVisible="{Binding RatingFormVisible}"
             Grid.Row="0"
-            Grid.RowSpan="2"
+            Grid.RowSpan="3"
             VerticalOptions="Center"
             HorizontalOptions="Center"
             WidthRequest="320">
@@ -808,14 +1154,14 @@ CommandParameter="{Binding .}"/>
                 </Border>
 
                 <!-- 评分范围信息 -->
-                <Label Text="{Binding DailyRemaining, StringFormat='今日剩余评分次数：{0}'}"
+                <Label Text="{Binding DailyRemaining, StringFormat='今日剩余评分额度：{0}'}"
                    FontSize="12"
                    TextColor="{AppThemeBinding Light=#999999, Dark=#B0B0B0}"
                    HorizontalTextAlignment="Center"/>
 
                 <!-- 评分分数选择器 -->
                 <VerticalStackLayout Spacing="8">
-                    <Label Text="请输入评分（显示可评分范围）:" 
+                    <Label Text="请输入评分:" 
                        FontSize="13" 
                        FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light=#333333, Dark=White}"/>
@@ -827,7 +1173,7 @@ CommandParameter="{Binding .}"/>
                            HorizontalTextAlignment="Center"/>
 
                     <!-- 评分输入框 -->
-                    <Entry Placeholder="请输入分数（例如：3）"
+                    <Entry Placeholder="请输入分数（例如：3.）"
                            Text="{Binding RatingScoreText}"
                            Keyboard="Numeric"
                            FontSize="14"
@@ -837,7 +1183,7 @@ CommandParameter="{Binding .}"/>
                            Margin="20,0"/>
 
                     <!-- 当前输入显示 -->
-                    <Label Text="{Binding RatingScoreText, StringFormat='当前输入：{0}分'}"
+                    <Label Text="{Binding RatingScoreText, StringFormat='你将会扣除相应的 {0} PB币'}"
                        FontSize="12"
                        TextColor="#D2691E"
                        HorizontalTextAlignment="Center"
@@ -888,7 +1234,7 @@ CommandParameter="{Binding .}"/>
             </VerticalStackLayout>
         </Border>
 
-        <Grid ColumnDefinitions="*,*,*,*,*"  BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#202938}" Padding="0,5" IsVisible="{Binding HasContent}" Grid.Row="1">
+        <Grid ColumnDefinitions="*,*,*,*,*"  BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#202938}" Padding="0,5" IsVisible="{Binding HasContent}" Grid.Row="2">
             <StackLayout VerticalOptions="End">
                 <Button IsEnabled="{Binding CanGoToPreviousPage}" Command="{Binding PreviousPageCommand}" Style="{StaticResource BottomNaviButtonStyle}">
                     <Button.ImageSource>
@@ -924,7 +1270,7 @@ CommandParameter="{Binding .}"/>
             </StackLayout>
 
             <StackLayout VerticalOptions="End" Grid.Column="3">
-                <Button Command="{Binding OpenReplyThreadCommand}" Style="{StaticResource BottomNaviButtonStyle}" >
+                <Button IsEnabled="{Binding CanReplyThread}" Command="{Binding OpenReplyThreadCommand}" Style="{StaticResource BottomNaviButtonStyle}" >
                     <Button.ImageSource>
                         <FontImageSource Glyph="&#xE90a;" Size="Medium" Color="{AppThemeBinding Light=Black, Dark=White}" FontFamily="Segoe Fluent Icons"/>
                     </Button.ImageSource>
@@ -940,5 +1286,6 @@ CommandParameter="{Binding .}"/>
                 <Label Text="下一页" HorizontalOptions="Center" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
             </StackLayout>
         </Grid>
+        
     </Grid>
 </ContentPage>

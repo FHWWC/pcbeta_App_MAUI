@@ -8,7 +8,7 @@
     <ContentPage.BindingContext>
         <vm:ThreadListViewModel/>
     </ContentPage.BindingContext>
-    
+
     <ContentPage.Resources>
         <ResourceDictionary>
             <Style x:Key="BottomNaviButtonStyle" TargetType="Button">
@@ -72,6 +72,7 @@
                 </Setter>
             </Style>
             <converters:ListCountToBoolConverter x:Key="ListCountToBoolConverter"/>
+            <converters:BoolInvertConverter x:Key="BoolInvertConverter"/>
         </ResourceDictionary>
     </ContentPage.Resources>
 
@@ -104,21 +105,173 @@
         <ScrollView Grid.Row="1" IsVisible="{Binding HasThreads}" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
             <VerticalStackLayout Spacing="8" Padding="8" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
 
+                <!-- ============ 子版块区域 ============ -->
+                <VerticalStackLayout
+                    Spacing="8"
+                    Padding="0"
+                    IsVisible="{Binding HasSubForums}">
+                    <Border HeightRequest="52" Padding="12,0" BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="LightBlue" StrokeThickness="1">
+                        <Grid>
+                            <Label Text="子版块"
+                               FontSize="16"
+                               FontAttributes="Bold"
+                               TextColor="{AppThemeBinding Light=#1985DB, Dark=#5DADE2}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+
+                    <VerticalStackLayout
+                        Spacing="8"
+                        BindableLayout.ItemsSource="{Binding SubForums}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate>
+                                <Border
+                                    Padding="14"
+                                    Margin="0,2"
+                                    Stroke="{AppThemeBinding Light=#E2E8F0, Dark=#334155}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 14">
+                                     <VisualStateManager.VisualStateGroups>
+                                         <VisualStateGroupList>
+                                             <VisualStateGroup Name="CommonStates">
+                                                 <VisualState Name="Normal">
+                                                     <VisualState.Setters>
+                                                        <Setter Property="Background" Value="{AppThemeBinding Light=White, Dark=#202938}" />
+                                                     </VisualState.Setters>
+                                                 </VisualState>
+                                                <VisualState Name="PointerOver">
+                                                    <VisualState.Setters>
+                                                        <Setter Property="Background" Value="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" />
+                                                    </VisualState.Setters>
+                                                </VisualState>
+                                            </VisualStateGroup>
+                                         </VisualStateGroupList>
+                                     </VisualStateManager.VisualStateGroups>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.SelectSubForumCommand}"
+                                            CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+
+                                    <Grid>
+                                        <Border HeightRequest="50" MinimumWidthRequest="50" Padding="0" StrokeThickness="0" HorizontalOptions="End" >
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="25" />
+                                            </Border.StrokeShape>
+                                            <Image Source="{Binding LogoSource}" Opacity="0.8" VerticalOptions="Fill" Aspect="AspectFit"/>
+                                        </Border>
+                                        
+                                        <VerticalStackLayout Spacing="8">
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                                <StackLayout Orientation="Horizontal" Spacing="8">
+                                                    <Label Text="{Binding Name}"
+                                                           FontSize="14"
+                                                           FontAttributes="Bold"
+                                                           TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                                                           VerticalOptions="Center" />
+                                                    <Label Text="{Binding TodayNewPosts, StringFormat='({0})'}"
+                                                           FontSize="12"
+                                                           FontAttributes="Bold"
+                                                           TextColor="Red"
+                                                           VerticalOptions="Center"
+                                                           IsVisible="{Binding TodayNewPosts, Converter={StaticResource StringToBoolConverter}}" />
+                                                </StackLayout>
+                                                <Label Text="{Binding LastReply}"
+                                                       Grid.Column="1"
+                                                       FontSize="11"
+                                                       IsVisible="{OnPlatform Android=False}"
+                                                       TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" />
+                                            </Grid>
+
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <Label Text="{Binding ThreadCount, StringFormat='主题: {0}'}" FontSize="11" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}"/>
+                                                <Label Text="{Binding PostCount, StringFormat='帖数: {0}'}" Grid.Column="1" FontSize="11" TextColor="{AppThemeBinding Light=#51CF66, Dark=#8FE6A1}" />
+                                            </Grid>
+
+                                            <Label Text="{Binding LastReply}"
+                                                   FontSize="11"
+                                                   IsVisible="{OnPlatform False,Android=True}"
+                                                   TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" />
+
+                                            <Label Text="{Binding Description}"
+                                                   FontSize="12"
+                                                   FontAttributes="Bold"
+                                                   LineBreakMode="TailTruncation"
+                                                   MaxLines="2"
+                                                   TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <!-- ============ 贴图版块帖子区域 ============ -->
+                <CollectionView ItemsSource="{Binding Threads}"
+                                SelectionMode="Single"
+                                SelectionChangedCommand="{Binding SelectThreadCommand}"
+                                SelectionChangedCommandParameter="{Binding SelectedItem, Source={RelativeSource Self}}"
+                                x:Name="PhotoThreadsCollectionView"
+                                IsVisible="{Binding IsPhotoForum}">
+                    <CollectionView.ItemsLayout>
+                        <GridItemsLayout Orientation="Vertical" Span="2" HorizontalItemSpacing="8" VerticalItemSpacing="8" />
+                    </CollectionView.ItemsLayout>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Frame Padding="0" CornerRadius="8" BorderColor="#E0E0E0" Margin="2" HasShadow="False" BackgroundColor="{AppThemeBinding Light=White, Dark=#2D2D2D}">
+                                <Frame.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding Source={x:Reference PhotoThreadsCollectionView}, Path=SelectionChangedCommand}" CommandParameter="{Binding .}"/>
+                                </Frame.GestureRecognizers>
+                                <VerticalStackLayout Spacing="5">
+                                    <Image Source="{Binding CoverImageSource}"
+                                           HeightRequest="145"
+                                           Aspect="AspectFill"
+                                           BackgroundColor="{AppThemeBinding Light=#F1F5F9, Dark=#202938}" />
+                                    <Label Text="{Binding Title}"
+                                           FontSize="13"
+                                           FontAttributes="Bold"
+                                           LineBreakMode="TailTruncation"
+                                           MaxLines="2"
+                                           Margin="8,2,8,0"
+                                           TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+                                    <Grid ColumnDefinitions="*,Auto" Margin="8,0,8,8">
+                                        <HorizontalStackLayout>
+                                            <Label Text="&#xe77b;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#CCCCCC}" VerticalOptions="Center"/>
+                                            <Label Text="{Binding Author}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Grid.Column="1">
+                                            <Label Text="&#xe8bd;" FontSize="13" TextColor="{AppThemeBinding Light=#4C6EF5, Dark=#7FA3FF}" HorizontalTextAlignment="Center" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                            <Label Text="{Binding Replies}" FontSize="13" TextColor="#1985DB" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                        </HorizontalStackLayout>
+                                    </Grid>
+                                </VerticalStackLayout>
+                            </Frame>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+
                 <!-- ============ 置顶帖区域 ============ -->
-                    <VerticalStackLayout Spacing="8" Padding="0" IsVisible="{Binding StickyThreads.Count, Converter={StaticResource StringNotEqualZeroConverter}}" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#151A24}">
+                <VerticalStackLayout Spacing="8" Padding="0" IsVisible="{Binding HasStickyThreads}" >
                     <!-- 置顶帖标题按钮 - 展开/收回 -->
-                    <Grid ColumnDefinitions="*,40" HeightRequest="52" Padding="12,0" BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}">
-                        <Label Text="置顶帖" FontSize="16" FontAttributes="Bold" TextColor="#FF6B35" HorizontalOptions="Center" VerticalOptions="Center"/>
-                        <Label Grid.Column="1" 
+                    <Border HeightRequest="52" Padding="12,0" BackgroundColor="{AppThemeBinding Light=#FFF8FC, Dark=#3D2D3D}" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="LightPink" StrokeThickness="1">
+                        <Grid ColumnDefinitions="*,40" >
+                            <Grid VerticalOptions="Center">
+                                <Label Text="&#xe840;" FontSize="16" FontAttributes="Bold" TextColor="#FF6B35" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                <Label Text="置顶帖" FontSize="16" FontAttributes="Bold" TextColor="#FF6B35" HorizontalOptions="Center"/>
+                            </Grid>
+                            <Label Grid.Column="1" 
                                Text="{Binding IsStickyExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
                            FontSize="30" 
                                TextColor="#FF6B35" 
                                HorizontalOptions="End"
                            VerticalOptions="Center" Margin="0,0,10,0"/>
-                        <Grid.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ToggleStickyExpandedCommand}" NumberOfTapsRequired="1"/>
-                        </Grid.GestureRecognizers>
-                    </Grid>
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleStickyExpandedCommand}" NumberOfTapsRequired="1"/>
+                            </Grid.GestureRecognizers>
+                        </Grid>
+                    </Border>
 
                     <!-- 置顶帖列表 - 根据展开状态显示 -->
                     <CollectionView ItemsSource="{Binding StickyThreads}"
@@ -135,11 +288,27 @@
                         <CollectionView.ItemTemplate>
                             <DataTemplate>
                                 <!-- 置顶帖使用高亮背景颜色 -->
-                                <Frame Padding="14" CornerRadius="14" BorderColor="#FF9A62" Margin="0,3" HasShadow="False" BackgroundColor="{AppThemeBinding Light=White, Dark=#202938}">
+                                <Frame Padding="14" CornerRadius="6" BorderColor="LightPink" Margin="0,3" HasShadow="False">
+                                     <VisualStateManager.VisualStateGroups>
+                                         <VisualStateGroupList>
+                                             <VisualStateGroup Name="CommonStates">
+                                                 <VisualState Name="Normal">
+                                                     <VisualState.Setters>
+                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=White, Dark=#202938}" />
+                                                     </VisualState.Setters>
+                                                 </VisualState>
+                                                <VisualState Name="PointerOver">
+                                                    <VisualState.Setters>
+                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#FFF8FC, Dark=#3D2D3D}" />
+                                                    </VisualState.Setters>
+                                                </VisualState>
+                                            </VisualStateGroup>
+                                         </VisualStateGroupList>
+                                     </VisualStateManager.VisualStateGroups>
                                     <Frame.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type CollectionView}}, Path=SelectionChangedCommand}" CommandParameter="{Binding .}"/>
-                                        <PointerGestureRecognizer PointerEntered="OnThreadPointerEntered" PointerExited="OnThreadPointerExited"/>
+                                        <TapGestureRecognizer Command="{Binding Source={x:Reference StickyThreadsCollectionView}, Path=SelectionChangedCommand}" CommandParameter="{Binding .}"/>
                                     </Frame.GestureRecognizers>
+                                    
                                     <VerticalStackLayout Spacing="6">
                                         <Grid ColumnDefinitions="Auto,*,100" ColumnSpacing="4">
                                             <Label Text="{Binding Category}" FontSize="12" TextColor="{AppThemeBinding Light=Black, Dark=White}" VerticalOptions="Center"/>
@@ -148,35 +317,49 @@
                                                 <Label Text="{Binding Replycredit}" FontAttributes="Bold" FontSize="12" TextColor="{AppThemeBinding Light=Red, Dark=OrangeRed}" IsVisible="{Binding Replycredit, Converter={StaticResource StringToBoolConverter}}" Margin="6,0,0,0"/>
                                             </StackLayout>
                                             <Grid Grid.Column="2" HorizontalOptions="Start">
-                                                 <Image Source="{Binding StampSource}" HeightRequest="15"/>
+                                                <Image Source="{Binding StampSource}" HeightRequest="15"/>
                                             </Grid>
+
+                                            <!-- 图标列表（来自 ThreadInfo.Icons） -->
+                                            <StackLayout Orientation="Horizontal" Spacing="2" BindableLayout.ItemsSource="{Binding Icons}" IsVisible="{Binding Icons, Converter={StaticResource ListCountToBoolConverter}}" HorizontalOptions="Center" Opacity="0.5" Grid.ColumnSpan="3">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Label Text="{Binding .}" FontSize="16" VerticalOptions="Center" Margin="0,0,5,0"/>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </StackLayout>
                                         </Grid>
                                         <!-- 置顶标签 -->
                                         <Grid ColumnDefinitions="Auto, *" HorizontalOptions="Fill">
+                                            <!-- 置顶针头图标 -->
                                             <StackLayout Grid.Column="0" Orientation="Horizontal" VerticalOptions="Center">
-                                                <Label Text="📌" FontSize="16" VerticalOptions="Center" Margin="0,0,5,0"/>
-                                                <!-- 图标列表（来自 ThreadInfo.Icons） -->
-                                                <StackLayout Orientation="Horizontal" Spacing="2" BindableLayout.ItemsSource="{Binding Icons}" IsVisible="{Binding Icons, Converter={StaticResource ListCountToBoolConverter}}" Margin="0,0,5,0" >
-                                                    <BindableLayout.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Label Text="{Binding .}" FontSize="16" VerticalOptions="Center"/>
-                                                        </DataTemplate>
-                                                    </BindableLayout.ItemTemplate>
-                                                </StackLayout>
+                                                <Label Text="&#xe840;" FontSize="16" VerticalOptions="Center" Margin="0,0,5,0" FontFamily="Segoe Fluent Icons"/>
                                             </StackLayout>
 
-                                            <Label Grid.Column="1" Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
+                                            <Label Grid.Column="1" Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" TextColor="{AppThemeBinding Light=Black, Dark=White}" Margin="5,0,0,0"/>
                                         </Grid>
 
                                         <Grid ColumnDefinitions="*,100" ColumnSpacing="10">
                                             <StackLayout Spacing="2">
-                                                <Label Text="{Binding Author, StringFormat='作者: {0}'}" FontSize="11" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
-                                                <Label Text="{Binding PostTime, StringFormat='时间: {0:yyyy-MM-dd HH:mm}'}" FontSize="11" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe77b;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                    <Label Text="{Binding Author}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe787;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                    <Label Text="{Binding PostTime, StringFormat='{0:yyyy-MM-dd HH:mm}'}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
                                             </StackLayout>
 
                                             <StackLayout Grid.Column="1" Spacing="2">
-                                                <Label Text="{Binding Replies, StringFormat='回复: {0}'}" FontSize="11" TextColor="#FF6B35" FontAttributes="Bold"/>
-                                                <Label Text="{Binding Views, StringFormat='查看: {0}'}" FontSize="11" TextColor="#FF6B35" FontAttributes="Bold"/>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe8bd;" FontSize="13" TextColor="#FF6B35" HorizontalTextAlignment="Center" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                                    <Label Text="{Binding Replies}" FontSize="13" TextColor="#FF6B35" FontAttributes="Bold" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe7b3;" FontSize="14" TextColor="#FF6B35" HorizontalTextAlignment="Center" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                                    <Label Text="{Binding Views}" FontSize="13" TextColor="#FF6B35" FontAttributes="Bold" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
                                             </StackLayout>
                                         </Grid>
                                     </VerticalStackLayout>
@@ -187,21 +370,27 @@
                 </VerticalStackLayout>
 
                 <!-- ============ 普通帖子区域 ============ -->
-                <VerticalStackLayout Spacing="8" Padding="10,0" BackgroundColor="{AppThemeBinding Light=White, Dark=#1E1E1E}">
+                <VerticalStackLayout Spacing="8" Padding="0" IsVisible="{Binding HasStandardThreads}">
                     <!-- 今日好贴 - 展开/收回按钮 -->
-                    <Grid ColumnDefinitions="*,40" HeightRequest="50" BackgroundColor="{AppThemeBinding Light=GhostWhite, Dark=#2D2D2D}">
-                        <Label Text="今日好贴" FontSize="16" FontAttributes="Bold" TextColor="#1985DB" HorizontalOptions="Center" VerticalOptions="Center"/>
-                        <Label Grid.Column="1" 
+                    <Border HeightRequest="52" Padding="12,0" BackgroundColor="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" StrokeShape="{RoundRectangle CornerRadius=5}" Stroke="LightBlue" StrokeThickness="1">
+                        <Grid ColumnDefinitions="*,40">
+                            <Grid VerticalOptions="Center">
+                                <Label Text="&#xe9a4;" FontSize="18" FontAttributes="Bold" TextColor="#1985DB" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                <Label Text="今日好贴" FontSize="16" FontAttributes="Bold" TextColor="#1985DB" HorizontalOptions="Center"/>
+                            </Grid>
+                            <Label Grid.Column="1" 
                            Text="{Binding IsThreadsExpanded, Converter={StaticResource ExpandedToSymbolConverter}}" 
                            FontSize="30" 
                            TextColor="#1985DB" 
                            HorizontalOptions="End"
                            VerticalOptions="Center" Margin="0,0,10,0"/>
-                        <Grid.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ToggleThreadsExpandedCommand}" NumberOfTapsRequired="1"/>
-                        </Grid.GestureRecognizers>
-                    </Grid>
-                    
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleThreadsExpandedCommand}" NumberOfTapsRequired="1"/>
+                            </Grid.GestureRecognizers>
+                        </Grid>
+                    </Border>
+
+
                     <!-- 普通帖子列表 - 根据展开状态显示 -->
                     <CollectionView ItemsSource="{Binding Threads}"
                                     SelectionMode="Single"
@@ -216,46 +405,71 @@
 
                         <CollectionView.ItemTemplate>
                             <DataTemplate>
-                                <Frame Padding="10" CornerRadius="6" BorderColor="#E0E0E0" Margin="8,5" HasShadow="False" BackgroundColor="{AppThemeBinding Light=White, Dark=#2D2D2D}">
+                                <Frame Padding="10" CornerRadius="6" BorderColor="#E0E0E0" Margin="0,5" HasShadow="False" >
+                                    <VisualStateManager.VisualStateGroups>
+                                        <VisualStateGroupList>
+                                            <VisualStateGroup Name="CommonStates">
+                                                <VisualState Name="Normal">
+                                                    <VisualState.Setters>
+                                                        <Setter Property="Background" Value="{AppThemeBinding Light=White, Dark=#2D2D2D}" />
+                                                    </VisualState.Setters>
+                                                </VisualState>
+                                                <VisualState Name="PointerOver">
+                                                    <VisualState.Setters>
+                                                        <Setter Property="Background" Value="{AppThemeBinding Light=#F5F9FF, Dark=#2D3D4D}" />
+                                                    </VisualState.Setters>
+                                                </VisualState>
+                                            </VisualStateGroup>
+                                        </VisualStateGroupList>
+                                    </VisualStateManager.VisualStateGroups>
                                     <Frame.GestureRecognizers>
-                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type CollectionView}}, Path=SelectionChangedCommand}" CommandParameter="{Binding .}"/>
-                                        <PointerGestureRecognizer PointerEntered="OnThreadPointerEntered" PointerExited="OnThreadPointerExited"/>
+                                        <TapGestureRecognizer Command="{Binding Source={x:Reference ThreadsCollectionView}, Path=SelectionChangedCommand}" CommandParameter="{Binding .}"/>
                                     </Frame.GestureRecognizers>
                                     <VerticalStackLayout Spacing="6">
                                         <Grid ColumnDefinitions="Auto,*,100" ColumnSpacing="4">
                                             <Label Text="{Binding Category}" FontSize="12"  TextColor="{AppThemeBinding Light=Black, Dark=White}" VerticalOptions="Center"/>
                                             <StackLayout Orientation="Horizontal" Grid.Column="1" VerticalOptions="Center" >
-                                                <Label Text="{Binding ReadPrem}" FontSize="12"  TextColor="{AppThemeBinding Light=Black, Dark=White}" IsVisible="{Binding ReadPrem, Converter={StaticResource StringToBoolConverter}}"/>
+                                                <Label Text="{Binding ReadPrem}" FontSize="12"  TextColor="{AppThemeBinding Light=Brown, Dark=SandyBrown}" IsVisible="{Binding ReadPrem, Converter={StaticResource StringToBoolConverter}}"/>
                                                 <Label Text="{Binding Replycredit}" FontAttributes="Bold" FontSize="12"  TextColor="{AppThemeBinding Light=Red, Dark=OrangeRed}" IsVisible="{Binding Replycredit, Converter={StaticResource StringToBoolConverter}}" Margin="6,0,0,0"/>
                                             </StackLayout>
                                             <Grid Grid.Column="2" HorizontalOptions="Start">
                                                 <Image Source="{Binding StampSource}" HeightRequest="15"/>
                                             </Grid>
-                                        </Grid>
-                                        <Grid ColumnDefinitions="Auto, *" HorizontalOptions="Fill">
-                                            <StackLayout Grid.Column="0" Orientation="Horizontal" VerticalOptions="Center">
-                                                <!-- 图标列表（来自 ThreadInfo.Icons） -->
-                                                <StackLayout Orientation="Horizontal" Spacing="2" BindableLayout.ItemsSource="{Binding Icons}" IsVisible="{Binding Icons, Converter={StaticResource ListCountToBoolConverter}}" Margin="0,0,5,0">
-                                                    <BindableLayout.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Label Text="{Binding .}" FontSize="16" VerticalOptions="Center"/>
-                                                        </DataTemplate>
-                                                    </BindableLayout.ItemTemplate>
-                                                </StackLayout>
-                                            </StackLayout>
 
-                                            <Label Grid.Column="1" Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
+                                            <!-- 图标列表（来自 ThreadInfo.Icons） -->
+                                            <StackLayout Orientation="Horizontal" Spacing="2" BindableLayout.ItemsSource="{Binding Icons}" IsVisible="{Binding Icons, Converter={StaticResource ListCountToBoolConverter}}" HorizontalOptions="Center" Opacity="0.5" Grid.ColumnSpan="3">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Label Text="{Binding .}" FontSize="16" VerticalOptions="Center" Margin="0,0,5,0"/>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </StackLayout>
+                                        </Grid>
+                                        <Grid HorizontalOptions="Fill">
+                                            <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" MaxLines="1" VerticalOptions="Center" TextColor="{AppThemeBinding Light=Black, Dark=White}"/>
                                         </Grid>
 
                                         <Grid ColumnDefinitions="*,100" ColumnSpacing="10">
                                             <StackLayout Spacing="2">
-                                                <Label Text="{Binding Author, StringFormat='作者: {0}'}" FontSize="11" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
-                                                <Label Text="{Binding PostTime, StringFormat='时间: {0:yyyy-MM-dd HH:mm}'}" FontSize="11" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}"/>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe77b;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                    <Label Text="{Binding Author}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe787;" FontSize="14" FontFamily="Segoe Fluent Icons" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" VerticalOptions="Center"/>
+                                                    <Label Text="{Binding PostTime, StringFormat='{0:yyyy-MM-dd HH:mm}'}" FontSize="13" TextColor="{AppThemeBinding Light=Gray, Dark=#B0B0B0}" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
                                             </StackLayout>
 
                                             <StackLayout Grid.Column="1" Spacing="2">
-                                                <Label Text="{Binding Replies, StringFormat='回复: {0}'}" FontSize="11" TextColor="#1985DB"/>
-                                                <Label Text="{Binding Views, StringFormat='查看: {0}'}" FontSize="11" TextColor="#1985DB"/>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe8bd;" FontSize="13" TextColor="#1985DB" HorizontalTextAlignment="Center" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                                    <Label Text="{Binding Replies}" FontSize="13" TextColor="#1985DB" FontAttributes="Bold" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
+                                                <HorizontalStackLayout>
+                                                    <Label Text="&#xe7b3;" FontSize="14" TextColor="#1985DB" HorizontalTextAlignment="Center" VerticalOptions="Center" FontFamily="Segoe Fluent Icons"/>
+                                                    <Label Text="{Binding Views}" FontSize="13" TextColor="#1985DB" FontAttributes="Bold" LineBreakMode="TailTruncation" Margin="5,0,0,0"/>
+                                                </HorizontalStackLayout>
                                             </StackLayout>
                                         </Grid>
                                     </VerticalStackLayout>
