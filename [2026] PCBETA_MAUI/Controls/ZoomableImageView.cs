@@ -20,13 +20,24 @@ public class ZoomableImageView : ContentView
         {
             Source = source,
             Aspect = Aspect.AspectFit,
-            HorizontalOptions = LayoutOptions.Center,
-            VerticalOptions = LayoutOptions.Center
+            HorizontalOptions = LayoutOptions.Fill,
+            VerticalOptions = LayoutOptions.Fill,
+            IsAnimationPlaying = false
         };
 
-        var grid = new Grid { Children = { _image } };
+        var grid = new Grid
+        {
+            HorizontalOptions = LayoutOptions.Fill,
+            VerticalOptions = LayoutOptions.Fill,
+            InputTransparent = false
+        };
+        grid.Add(_image);
         Content = grid;
         _container = grid;
+
+        HorizontalOptions = LayoutOptions.Fill;
+        VerticalOptions = LayoutOptions.Fill;
+        InputTransparent = false;
 
         // Pinch for Android/General
         var pinch = new PinchGestureRecognizer();

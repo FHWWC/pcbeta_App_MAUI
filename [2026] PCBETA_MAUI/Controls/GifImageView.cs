@@ -16,6 +16,9 @@ namespace PCBetaMAUI.Controls;
 /// </summary>
 public class GifImageView : ContentView
 {
+    private const int MaxDecodedImageDimension = 2048;
+    private const long MaxDecodedImagePixels = 4_000_000;
+
     private readonly Image _fallbackImage;
     public string Url { get; }
     public double GifWidth { get; }
@@ -98,6 +101,13 @@ public class GifImageView : ContentView
 
                         if (gifType != null)
                         {
+                            var bounds = GetImageBounds(cacheFile);
+                            if (RequiresSampledDecode(bounds.width, bounds.height))
+                            {
+                                SetSampledBitmap(nativeImage, cacheFile);
+                                return;
+                            }
+
                             object gifInstance = null;
                             try
                             {
@@ -114,16 +124,12 @@ public class GifImageView : ContentView
                             }
                             else
                             {
-                                var bitmap = Android.Graphics.BitmapFactory.DecodeFile(cacheFile);
-                                if (bitmap != null)
-                                    nativeImage.SetImageBitmap(bitmap);
+                                SetSampledBitmap(nativeImage, cacheFile);
                             }
                         }
                         else
                         {
-                            var bitmap = Android.Graphics.BitmapFactory.DecodeFile(cacheFile);
-                            if (bitmap != null)
-                                nativeImage.SetImageBitmap(bitmap);
+                            SetSampledBitmap(nativeImage, cacheFile);
                         }
                     }
                     catch (Exception dex)
@@ -157,8 +163,23 @@ public class GifImageView : ContentView
             Debug.WriteLine($"🎞️ GIF 静态预览下载完成: {Url}, 长度={imageBytes.Length} bytes");
             await MainThread.InvokeOnMainThreadAsync(() =>
             {
+#if ANDROID
+                using var bounds = new Android.Graphics.BitmapFactory.Options { InJustDecodeBounds = true };
+                Android.Graphics.BitmapFactory.DecodeByteArray(imageBytes, 0, imageBytes.Length, bounds);
+                var sampleSize = CalculateSampleSize(bounds.OutWidth, bounds.OutHeight);
+                var options = new Android.Graphics.BitmapFactory.Options { InSampleSize = sampleSize };
+                var bitmap = Android.Graphics.BitmapFactory.DecodeByteArray(imageBytes, 0, imageBytes.Length, options);
+                if (bitmap != null)
+                {
+                    using var output = new MemoryStream();
+                    bitmap.Compress(Android.Graphics.Bitmap.CompressFormat.Png, 100, output);
+                    bitmap.Recycle();
+                    _fallbackImage.Source = ImageSource.FromStream(() => new MemoryStream(output.ToArray(), writable: false));
+                }
+#else
                 _fallbackImage.Source = ImageSource.FromStream(() =>
                     new MemoryStream(imageBytes, writable: false));
+#endif
             });
         }
         catch (Exception ex)
@@ -166,4 +187,47 @@ public class GifImageView : ContentView
             Debug.WriteLine($"⚠️ 下载 GIF 静态预览失败: {ex.Message}");
         }
     }
+
+#if ANDROID
+    private static (int width, int height) GetImageBounds(string path)
+    {
+        using var options = new Android.Graphics.BitmapFactory.Options { InJustDecodeBounds = true };
+        Android.Graphics.BitmapFactory.DecodeFile(path, options);
+        return (options.OutWidth, options.OutHeight);
+    }
+
+    private static bool RequiresSampledDecode(int width, int height) =>
+        width > 0 && height > 0 &&
+        (width > MaxDecodedImageDimension || height > MaxDecodedImageDimension ||
+         (long)width * height > MaxDecodedImagePixels);
+
+    private static int CalculateSampleSize(int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return 1;
+
+        var sampleSize = 1;
+        while (width / (sampleSize * 2) >= 1 && height / (sampleSize * 2) >= 1 &&
+               (width / (sampleSize * 2) > MaxDecodedImageDimension ||
+                height / (sampleSize * 2) > MaxDecodedImageDimension ||
+                (long)(width / (sampleSize * 2)) * (height / (sampleSize * 2)) > MaxDecodedImagePixels))
+        {
+            sampleSize *= 2;
+        }
+
+        return sampleSize;
+    }
+
+    private static void SetSampledBitmap(Android.Widget.ImageView imageView, string path)
+    {
+        var bounds = GetImageBounds(path);
+        var options = new Android.Graphics.BitmapFactory.Options
+        {
+            InSampleSize = CalculateSampleSize(bounds.width, bounds.height)
+        };
+        var bitmap = Android.Graphics.BitmapFactory.DecodeFile(path, options);
+        if (bitmap != null)
+            imageView.SetImageBitmap(bitmap);
+    }
+#endif
 }
