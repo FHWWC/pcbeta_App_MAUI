@@ -9,7 +9,7 @@ namespace PCBetaMAUI
     {
         private readonly PasswordSecurityService _passwordService;
         private readonly ApiService _apiService;
-        public DateTime CurrentVersion = DateTime.ParseExact("2026.09.08 22:20:00", "yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); // 当前版本发布日期
+        public DateTime CurrentVersion = DateTime.ParseExact("2026.10.12 23:23:00", "yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); // 当前版本发布日期
         public App()
         {
             InitializeComponent();
@@ -85,21 +85,7 @@ namespace PCBetaMAUI
                         {
                             if (Shell.Current is AppShell appShell)
                             {
-                                if (avatarUrl.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    appShell.UserAvatar.Source = "defalut_avatar_big.png";
-                                }
-                                else
-                                {
-                                    if (await _apiService.IsUserAvatarSVGAsync(avatarUrl))
-                                    {
-                                        appShell.UserAvatar.Source = "defalut_avatar_big.png";
-                                    }
-                                    else
-                                    {
-                                        await SetUserAvatarFromUrlAsync(appShell.UserAvatar, avatarUrl);
-                                    }
-                                }
+                                await SetUserAvatarFromUrlAsync(appShell.UserAvatar, avatarUrl);
                                 Debug.WriteLine($"Updated AppShell avatar: {avatarUrl}");
                             }
                         });
@@ -122,22 +108,11 @@ namespace PCBetaMAUI
                             });
                         }
 
-                        if (!string.IsNullOrEmpty(logoutUrl))
-                        {
-                            MainThread.BeginInvokeOnMainThread(() =>
-                            {
-                                if (Shell.Current is AppShell appShell)
-                                {
-                                    appShell.LogoutUrl = logoutUrl;
-                                    Debug.WriteLine($"Updated logout URL: {logoutUrl}");
-                                }
-                            });
-                        }
-
                         // Store user info in global service
                         if (!string.IsNullOrEmpty(serverUsername) || !string.IsNullOrEmpty(logoutUrl))
                         {
-                            UserCredentialsService.Instance.SetUserInfo(serverUsername ?? username, logoutUrl, formHash);
+                            var userId = await _apiService.GetCurrentUserIdAsync();
+                            UserCredentialsService.Instance.SetUserInfo(serverUsername ?? username, logoutUrl, formHash, userId);
                             Debug.WriteLine("Stored user info in UserCredentialsService");
                         }
                     }

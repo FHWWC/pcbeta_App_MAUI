@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <Shell
     x:Class="PCBetaMAUI.AppShell"
+    x:Name="AppShellRoot"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:local="clr-namespace:PCBetaMAUI"
     xmlns:converters="clr-namespace:PCBetaMAUI.Converters"
     xmlns:views="clr-namespace:PCBetaMAUI.Views"
-    Title="PCBeta App">
+    xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    Title="PCBeta App" >
 
     <Shell.Resources>
         <ResourceDictionary>
@@ -67,38 +69,171 @@
                 </Setter>
             </Style>
         </ResourceDictionary>
-    </Shell.Resources>
-    
-    <Shell.FlyoutHeader>
-        <VerticalStackLayout Padding="0,10,0,20" BackgroundColor="{AppThemeBinding Light=#FAFAFA, Dark=#282828}">
-            <Border
-    HeightRequest="180"
-    WidthRequest="180"
-    Padding="0"
-    StrokeThickness="0"
-    StrokeShape="RoundRectangle 90">
 
+        <DataTemplate x:Key="NewShellTemplate">
+            <Grid Padding="5,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
                 <Image
-        x:Name="UserAvatar"
-        Source="defalut_avatar_big.png"
-        HeightRequest="180"
-        WidthRequest="180"
-        Aspect="AspectFill"
-        x:FieldModifier="Public" />
+                    Grid.Column="0"
+                    Source="{Binding FlyoutIcon}"
+                    HeightRequest="20"
+                    WidthRequest="20" VerticalOptions="Center" />
+                <HorizontalStackLayout Grid.Column="1" Spacing="0" Margin="10,0,0,0">
+                    <Label Text="{Binding Title}" FontSize="16"/>
+                </HorizontalStackLayout>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="NotificationShellTemplate">
+            <Grid Padding="5,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Image
+                    Grid.Column="0"
+                    Source="{Binding FlyoutIcon}"
+                    HeightRequest="20"
+                    WidthRequest="20" VerticalOptions="Center" />
+                <HorizontalStackLayout Grid.Column="1" Spacing="0" Margin="10,0,0,0">
+                    <Label Text="{Binding Title}" FontSize="16"/>
+                    <Label
+                        Text="{Binding Source={x:Reference AppShellRoot}, Path=UnreadNoticeCountText}" FontSize="16"
+                        TextColor="Red"
+                        FontAttributes="Bold"
+                        IsVisible="{Binding Source={x:Reference AppShellRoot}, Path=HasUnreadNotice}" />
+                </HorizontalStackLayout>
+            </Grid>
+        </DataTemplate>
+    </Shell.Resources>
+
+    <Shell.Behaviors>
+        <!-- StatusBarColor 可以设置为具体颜色（如 White, Transparent 等） -->
+        <!-- StatusBarStyle: DarkContent (深色文字/图标) 或 LightContent (白色文字/图标) -->
+        <toolkit:StatusBarBehavior 
+    StatusBarColor="{AppThemeBinding Light=White, Dark=Black}" 
+    StatusBarStyle="{AppThemeBinding Light=DarkContent, Dark=LightContent}" />
+    </Shell.Behaviors>
+
+    <Shell.FlyoutHeader>
+        <VerticalStackLayout Padding="0,10,0,20" BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#282828}">
+            <Border HeightRequest="120" WidthRequest="120" Padding="0" StrokeThickness="0" StrokeShape="RoundRectangle 60">
+                <Image x:Name="UserAvatar" Source="defalut_avatar_big.png" Aspect="AspectFill" x:FieldModifier="Public" >
+                    <Image.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnUserAvatarTapped" />
+                    </Image.GestureRecognizers>
+                </Image>
             </Border>
             <HorizontalStackLayout HorizontalOptions="Center" Margin="0,10,0,0">
                 <Label x:Name="UserName" Text="欢迎您！游客，请登录" TextColor="{AppThemeBinding Light=DodgerBlue, Dark=White}"  FontSize="18" x:FieldModifier="Public"/>
             </HorizontalStackLayout>
             <Grid>
-                <Button x:Name="LoginButton" Text="登录" Style="{StaticResource MordenButtonStyle}" Margin="20,5" IsVisible="True" Clicked="OnLoginButtonClicked"/>
-                <Button x:Name="LogoutButton" Text="退出" Style="{StaticResource MordenButtonStyle}" Margin="20,5" IsVisible="False"/>
+                <Button x:Name="LoginButton" Text="登录" Style="{StaticResource MordenButtonStyle}" HeightRequest="35" Margin="20,5" IsVisible="True" Clicked="OnLoginButtonClicked"/>
             </Grid>
         </VerticalStackLayout>
     </Shell.FlyoutHeader>
 
+    <Shell.FlyoutContent>
+        <ScrollView BackgroundColor="{AppThemeBinding Light=#F6F8FC, Dark=#282828}">
+            <StackLayout>
+                <Border
+                BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}"
+                Stroke="LightBlue"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 12"
+                Margin="10,0,10,10"
+                Padding="5">
+                    <VerticalStackLayout
+                        BindableLayout.ItemsSource="{Binding FlyoutMenuItems, Source={x:Reference AppShellRoot}}"
+                        Spacing="2">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate>
+                                <Grid IsVisible="{Binding IsVisible}"
+                                      Padding="8,10"
+                                      ColumnSpacing="12">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnFlyoutMenuItemTapped" />
+                                    </Grid.GestureRecognizers>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Label Grid.Column="0"
+                                           Text="{Binding Glyph}"
+                                           FontFamily="Segoe Fluent Icons"
+                                           FontSize="20"
+                                           TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center" />
+                                    <HorizontalStackLayout Grid.Column="1"
+                                                           Spacing="0"
+                                                           VerticalOptions="Center">
+                                        <Label Text="{Binding Title}"
+                                               FontSize="16"
+                                               TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+                                        <Label Text="{Binding Source={x:Reference AppShellRoot}, Path=UnreadNoticeCountText}"
+                                               FontSize="16"
+                                               TextColor="Red"
+                                               FontAttributes="Bold"
+                                               IsVisible="{Binding IsUnreadNoticeVisible}" />
+                                    </HorizontalStackLayout>
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </Border>
+                <!--第二个Border面板-->
+                <Border
+                BackgroundColor="{AppThemeBinding Light=#EAF2FF, Dark=#243653}"
+                Stroke="LightBlue"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 12"
+                Margin="10,0,10,10"
+                Padding="5">
+                    <VerticalStackLayout
+                        BindableLayout.ItemsSource="{Binding ProfileMenuItems, Source={x:Reference AppShellRoot}}"
+                        Spacing="2">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate>
+                                <Grid IsVisible="{Binding IsVisible}"
+                                      Padding="8,10"
+                                      ColumnSpacing="12">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnFlyoutMenuItemTapped" />
+                                    </Grid.GestureRecognizers>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Label Grid.Column="0"
+                                           Text="{Binding Glyph}"
+                                           FontFamily="Segoe Fluent Icons"
+                                           FontSize="20"
+                                           TextColor="{AppThemeBinding Light=Black, Dark=White}"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center" />
+                                    <HorizontalStackLayout Grid.Column="1"
+                                                           Spacing="0"
+                                                           VerticalOptions="Center">
+                                        <Label Text="{Binding Title}"
+                                               FontSize="16"
+                                               TextColor="{AppThemeBinding Light=Black, Dark=White}" />
+                                    </HorizontalStackLayout>
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </Border>
+            </StackLayout>
+        </ScrollView>
+    </Shell.FlyoutContent>
+
     <ShellContent
         Title="论坛"
         ContentTemplate="{DataTemplate views:MainThreadPage}"
+        Shell.ItemTemplate="{StaticResource NewShellTemplate}"
         Route="mainthread" >
         <ShellContent.Icon>
             <FontImageSource
@@ -108,10 +243,26 @@
             Color="{AppThemeBinding Light=Black, Dark=White}" />
         </ShellContent.Icon>
     </ShellContent>
-    
+
+    <ShellContent
+        Title="浏览记录"
+        ContentTemplate="{DataTemplate views:UserViewHistoryPage}"
+        Shell.ItemTemplate="{StaticResource NewShellTemplate}"
+        Route="userviewhistory"
+        IsVisible="{Binding IsUserViewHistoryVisible, Source={RelativeSource AncestorType={x:Type Shell}}}">
+        <ShellContent.Icon>
+            <FontImageSource
+                FontFamily="Segoe Fluent Icons"
+                Glyph="&#xE81C;"
+                Size="Large"
+                Color="{AppThemeBinding Light=Black, Dark=White}" />
+        </ShellContent.Icon>
+    </ShellContent>
+
     <ShellContent
         Title="我的通知"
         ContentTemplate="{DataTemplate views:MyNoticePage}"
+        Shell.ItemTemplate="{StaticResource NotificationShellTemplate}"
         Route="mynotice" 
         IsVisible="{Binding IsMyNoticeVisible, Source={RelativeSource AncestorType={x:Type Shell}}}" >
         <ShellContent.Icon>
@@ -126,6 +277,7 @@
     <ShellContent
         Title="我的收藏"
         ContentTemplate="{DataTemplate views:MyFavoritePage}"
+        Shell.ItemTemplate="{StaticResource NewShellTemplate}"
         Route="myfavorite"
         IsVisible="{Binding IsMyFavoriteVisible, Source={RelativeSource AncestorType={x:Type Shell}}}" >
         <ShellContent.Icon>
@@ -140,6 +292,7 @@
     <ShellContent
         Title="我发布的"
         ContentTemplate="{DataTemplate views:MyPostPage}"
+        Shell.ItemTemplate="{StaticResource NewShellTemplate}"
         Route="mypost"
         IsVisible="{Binding IsMyPostVisible, Source={RelativeSource AncestorType={x:Type Shell}}}" >
         <ShellContent.Icon>
@@ -150,12 +303,13 @@
             Color="{AppThemeBinding Light=Black, Dark=White}" />
         </ShellContent.Icon>
     </ShellContent>
-    
+
+
     <ShellContent
         Title="帖子列表"
         ContentTemplate="{DataTemplate views:ThreadListPage}"
         Route="threadlist" IsVisible="False" />
-    
+
     <ShellContent
         Title="帖子详情"
         ContentTemplate="{DataTemplate views:ThreadContentPage}"
@@ -165,7 +319,7 @@
         Title="登录"
         ContentTemplate="{DataTemplate views:LoginPage}"
         Route="login"  IsVisible="False" />
-    
+
     <ShellContent
         Title="发表回帖"
         ContentTemplate="{DataTemplate views:ReplyThreadPage}"

@@ -2,6 +2,7 @@
 using PCBetaMAUI.Services;
 using System.Diagnostics;
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using PCBetaMAUI.Converters; // Moved converter class into Converters namespace
 
 namespace PCBetaMAUI
@@ -9,10 +10,33 @@ namespace PCBetaMAUI
     public partial class AppShell : Shell
     {
         private bool _isLoggedIn = false;
-        private string? _logoutUrl;
         private bool _isMyNoticeVisible = false;
         private bool _isMyFavoriteVisible = false;
         private bool _isMyPostVisible = false;
+        private bool _isUserViewHistoryVisible = false;
+        private readonly ApiService _apiService = new();
+        private readonly SemaphoreSlim _noticeRefreshLock = new(1, 1);
+        private string _unreadNoticeCountText = string.Empty;
+
+        public ObservableCollection<FlyoutMenuItem> FlyoutMenuItems { get; } = new();
+        public ObservableCollection<FlyoutMenuItem> ProfileMenuItems { get; } = new();
+
+        public string UnreadNoticeCountText
+        {
+            get => _unreadNoticeCountText;
+            private set
+            {
+                if (_unreadNoticeCountText == value)
+                    return;
+
+                _unreadNoticeCountText = value;
+                OnPropertyChanged(nameof(UnreadNoticeCountText));
+                OnPropertyChanged(nameof(HasUnreadNotice));
+                UpdateFlyoutNoticeVisibility();
+            }
+        }
+
+        public bool HasUnreadNotice => !string.IsNullOrEmpty(UnreadNoticeCountText);
 
         public bool IsLoggedIn
         {
@@ -25,7 +49,26 @@ namespace PCBetaMAUI
                     IsMyNoticeVisible = value;  // 同步更新我的通知可见性
                     IsMyFavoriteVisible = value; // 同步更新我的收藏可见性
                     IsMyPostVisible=value;
+                    IsUserViewHistoryVisible = value;
+                    UpdateFlyoutMenuVisibility();
                     UpdateLoginUI();
+                    if (value)
+                        _ = RefreshUnreadNoticeCountAsync();
+                    else
+                        UnreadNoticeCountText = string.Empty;
+                }
+            }
+        }
+
+        public bool IsUserViewHistoryVisible
+        {
+            get => _isUserViewHistoryVisible;
+            set
+            {
+                if (_isUserViewHistoryVisible != value)
+                {
+                    _isUserViewHistoryVisible = value;
+                    OnPropertyChanged(nameof(IsUserViewHistoryVisible));
                 }
             }
         }
@@ -69,16 +112,19 @@ namespace PCBetaMAUI
             }
         }
 
-        public string? LogoutUrl
-        {
-            get => _logoutUrl;
-            set => _logoutUrl = value;
-        }
-
         public AppShell()
         {
             InitializeComponent();
             Shell.SetNavBarIsVisible(this, false);
+            Navigated += OnShellNavigated;
+
+            FlyoutMenuItems.Add(new FlyoutMenuItem("论坛", "mainthread", "\uE8BD"));
+            FlyoutMenuItems.Add(new FlyoutMenuItem("我的通知", "mynotice", "\uE7E7"));
+            FlyoutMenuItems.Add(new FlyoutMenuItem("我的收藏", "myfavorite", "\uE728"));
+            FlyoutMenuItems.Add(new FlyoutMenuItem("我发布的", "mypost", "\uE7C3"));
+            ProfileMenuItems.Add(new FlyoutMenuItem("浏览记录", "userviewhistory", "\uE81C"));
+            //ProfileMenuItems.Add(new FlyoutMenuItem(MyProfileShellContent.Title, "myprofile", "\uE77B"));
+            UpdateFlyoutMenuVisibility();
 
             // ✅ 注册所有路由，包括新增的 mynotice
             Routing.RegisterRoute("login", typeof(LoginPage));
@@ -93,13 +139,17 @@ namespace PCBetaMAUI
             Routing.RegisterRoute("mypost", typeof(Views.MyPostPage)); // 新增：我的发布页面路由
             Routing.RegisterRoute("search", typeof(SearchPage));
             Routing.RegisterRoute("myprofile", typeof(MyProfilePage));
+            Routing.RegisterRoute("userpost", typeof(UserPostPage));
+            Routing.RegisterRoute("userprofile", typeof(UserProfilePage));
+            Routing.RegisterRoute("userblocksettings", typeof(UserBlockSettingPage));
+            Routing.RegisterRoute("userviewhistory", typeof(UserViewHistoryPage));
 
-            // Hook up the logout button click event
-            var logoutButton = this.FindByName<Button>("LogoutButton");
-            if (logoutButton != null)
-            {
-                logoutButton.Clicked += OnLogoutButtonClicked;
-            }
+        }
+
+        private async void OnUserAvatarTapped(object? sender, TappedEventArgs e)
+        {
+            await Shell.Current.GoToAsync("myprofile");
+            Shell.Current.FlyoutIsPresented = false;
         }
 
         private void UpdateLoginUI()
@@ -108,13 +158,9 @@ namespace PCBetaMAUI
             {
                 // Update button visibility based on login status
                 var loginButton = this.FindByName<Button>("LoginButton");
-                var logoutButton = this.FindByName<Button>("LogoutButton");
 
                 if (loginButton != null)
                     loginButton.IsVisible = !_isLoggedIn;
-
-                if (logoutButton != null)
-                    logoutButton.IsVisible = _isLoggedIn;
 
                 Debug.WriteLine($"✅ 登录状态已更新: {_isLoggedIn}，我的通知可见性: {_isMyNoticeVisible}, 我的收藏可见性: {_isMyFavoriteVisible}");
             });
@@ -125,68 +171,130 @@ namespace PCBetaMAUI
             IsLoggedIn = isLoggedIn;
         }
 
-        private async void OnLoginButtonClicked(object sender, EventArgs e)
+        private void UpdateFlyoutMenuVisibility()
         {
-            await Shell.Current.GoToAsync("/login");
+            foreach (var item in FlyoutMenuItems)
+            {
+                item.IsVisible = item.Route == "mainthread" || IsLoggedIn;
+            }
+
+            foreach (var item in ProfileMenuItems)
+            {
+                item.IsVisible = IsLoggedIn;
+            }
+
+            UpdateFlyoutNoticeVisibility();
         }
 
-        private async void OnLogoutButtonClicked(object sender, EventArgs e)
+        private void UpdateFlyoutNoticeVisibility()
         {
+            foreach (var item in FlyoutMenuItems)
+            {
+                item.IsUnreadNoticeVisible = item.Route == "mynotice" && HasUnreadNotice;
+            }
+        }
+
+        private async void OnFlyoutMenuSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (e.CurrentSelection.FirstOrDefault() is not FlyoutMenuItem item)
+                return;
+
+            if (sender is CollectionView collectionView)
+                collectionView.SelectedItem = null;
+
+            Shell.Current.FlyoutIsPresented = false;
+            await Shell.Current.GoToAsync($"//{item.Route}");
+        }
+
+        private async void OnFlyoutMenuItemTapped(object? sender, TappedEventArgs e)
+        {
+            if (sender is not BindableObject bindable || bindable.BindingContext is not FlyoutMenuItem item)
+                return;
+
+            Shell.Current.FlyoutIsPresented = false;
+            await Shell.Current.GoToAsync($"//{item.Route}");
+        }
+
+        private async void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
+        {
+            await RefreshUnreadNoticeCountAsync();
+        }
+
+        private async Task RefreshUnreadNoticeCountAsync()
+        {
+            await _noticeRefreshLock.WaitAsync();
             try
             {
-                // Try to use the logout URL from the server if available
-                if (!string.IsNullOrEmpty(_logoutUrl))
+                if (!IsLoggedIn || string.IsNullOrWhiteSpace(UserCredentialsService.Instance.UserId))
                 {
-                    Debug.WriteLine($"Logging out with URL: {_logoutUrl}");
-                    using (var httpClient = new HttpClient())
-                    {
-                        try
-                        {
-                            await httpClient.GetAsync(_logoutUrl);
-                        }
-                        catch (Exception ex)
-                        {
-                            Debug.WriteLine($"Logout URL call error: {ex.Message}");
-                        }
-                    }
-                }
-                else
-                {
-                    // Fallback to API logout
-                    var apiService = new ApiService();
-                    await apiService.LogoutAsync();
+                    UnreadNoticeCountText = string.Empty;
+                    return;
                 }
 
-                //  新增：最彻底的 Cookie 清除方式 - 重新创建 HttpClient
-                // 这将创建全新的 HttpClient 和 HttpClientHandler，完全清除所有 Cookie
-                HttpClientManager.ResetHttpClient();
-                Debug.WriteLine(" 已重置 HttpClient，所有会话信息已清除");
-
-                // Clear user credentials
-                UserCredentialsService.Instance.Clear();
-
-                // Clear stored login info
-                var passwordService = new PasswordSecurityService();
-                var lastUsername = await passwordService.GetLastUsernameAsync();
-                if (!string.IsNullOrEmpty(lastUsername))
-                {
-                    await passwordService.ClearPasswordAsync(lastUsername);
-                    await passwordService.ClearSecurityAnswerAsync(lastUsername);
-                }
-
-                // Reset UI
-                IsLoggedIn = false;
-                UserName.Text = "欢迎您！游客，请登录";
-                UserAvatar.Source = "defalut_avatar_big.png";
-
-                // Navigate to login page
-                await Shell.Current.GoToAsync("/login");
+                var count = await _apiService.GetUnreadNoticeCountAsync(UserCredentialsService.Instance.UserId);
+                UnreadNoticeCountText = count > 0 ? $"（{count}）" : string.Empty;
+                Debug.WriteLine($"Unread notice count updated: {count}");
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Logout error: {ex.Message}");
-                await DisplayAlert("错误", "退出失败", "确定");
+                UnreadNoticeCountText = string.Empty;
+                Debug.WriteLine($"Refresh unread notice count error: {ex.Message}");
+            }
+            finally
+            {
+                _noticeRefreshLock.Release();
             }
         }
+
+        private async void OnLoginButtonClicked(object sender, EventArgs e)
+        {
+            Shell.Current.FlyoutIsPresented = false;
+            await Shell.Current.GoToAsync("/login");
+        }
+
+    public sealed class FlyoutMenuItem : INotifyPropertyChanged
+    {
+        private bool _isVisible;
+        private bool _isUnreadNoticeVisible;
+
+        public FlyoutMenuItem(string title, string route, string glyph)
+        {
+            Title = title;
+            Route = route;
+            Glyph = glyph;
+        }
+
+        public string Title { get; }
+        public string Route { get; }
+        public string Glyph { get; }
+
+        public bool IsUnreadNoticeVisible
+        {
+            get => _isUnreadNoticeVisible;
+            set
+            {
+                if (_isUnreadNoticeVisible == value)
+                    return;
+
+                _isUnreadNoticeVisible = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUnreadNoticeVisible)));
+            }
+        }
+
+        public bool IsVisible
+        {
+            get => _isVisible;
+            set
+            {
+                if (_isVisible == value)
+                    return;
+
+                _isVisible = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVisible)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
     }
 }
