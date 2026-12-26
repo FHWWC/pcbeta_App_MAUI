@@ -31,10 +31,14 @@ public class ReplyContentRenderBehavior : Behavior<VerticalStackLayout>
             if (sender is not VerticalStackLayout container)
                 return;
 
-            var replyInfo = container.BindingContext as ReplyInfo;
-            if (replyInfo == null)
+            var contentElements = container.BindingContext switch
             {
-                Debug.WriteLine("⚠️ 回帖绑定上下文不是 ReplyInfo");
+                ReplyInfo replyInfo => replyInfo.ContentElements,
+                _ => null
+            };
+            if (contentElements == null)
+            {
+                Debug.WriteLine("⚠️ 内容绑定上下文不是 ReplyInfo");
                 return;
             }
 
@@ -49,9 +53,9 @@ public class ReplyContentRenderBehavior : Behavior<VerticalStackLayout>
             }
 
             // 如果有 ContentElements，动态渲染
-            if (replyInfo.ContentElements != null && replyInfo.ContentElements.Count > 0)
+            if (contentElements.Count > 0)
             {
-                Debug.WriteLine($"🎨 动态渲染回帖内容: {replyInfo.ContentElements.Count} 个元素");
+                Debug.WriteLine($"🎨 动态渲染内容: {contentElements.Count} 个元素");
 
                 // 创建一个新的容器用于放置动态渲染的内容
                 var isDarkMode = Application.Current?.RequestedTheme == AppTheme.Dark;
@@ -60,13 +64,13 @@ public class ReplyContentRenderBehavior : Behavior<VerticalStackLayout>
                     Spacing = 5,
                     Padding = new Thickness(0, 8, 0, 0),
                     ClassId = "reply_dynamic_content",  // 标记为动态内容，便于清理
-                    BackgroundColor = isDarkMode ? Color.FromArgb("#1E1E1E") : Colors.White,
+                    BackgroundColor = Colors.Transparent,
                 };
 
                 // 调用渲染器
                 ContentElementRenderer.RenderContentElements(
                     dynamicContainer,
-                    replyInfo.ContentElements,
+                    contentElements,
                     string.Empty  // 这里可以从 ThreadContentPage 传入 referer，或使用 ViewModel 中的值
                 );
 
