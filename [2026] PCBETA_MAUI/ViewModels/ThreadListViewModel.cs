@@ -17,6 +17,7 @@ public partial class ThreadListViewModel : ObservableObject
 {
     private readonly ApiService _apiService;
     private readonly INavigationService _navigationService;
+    private readonly UserBlockService _userBlockService = UserBlockService.Instance;
     private string? _currentBoardId;
     private int _currentPage = 1;
     private bool _isUserLoggedIn = false;
@@ -32,6 +33,9 @@ public partial class ThreadListViewModel : ObservableObject
     private ObservableCollection<ThreadInfo> threads = new();
 
     [ObservableProperty]
+    private ObservableCollection<ForumSection> subForums = new();
+
+    [ObservableProperty]
     private bool isLoading = false;
 
     [ObservableProperty]
@@ -39,6 +43,21 @@ public partial class ThreadListViewModel : ObservableObject
 
     [ObservableProperty]
     private bool hasThreads = false;
+
+    [ObservableProperty]
+    private bool hasStickyThreads = false;
+
+    [ObservableProperty]
+    private bool hasRegularThreads = false;
+
+    [ObservableProperty]
+    private bool hasStandardThreads = false;
+
+    [ObservableProperty]
+    private bool hasSubForums = false;
+
+    [ObservableProperty]
+    private bool isPhotoForum = false;
 
     [ObservableProperty]
     private bool canGoToPreviousPage = false;
@@ -67,6 +86,7 @@ public partial class ThreadListViewModel : ObservableObject
     public async Task InitializeAsync(string boardId, string forumName, int pageNum = 1)
     {
         _currentBoardId = boardId;
+        IsPhotoForum = string.Equals(boardId?.Trim(), "photo", StringComparison.OrdinalIgnoreCase);
         BoardName = forumName;
         _currentPage = pageNum;
         CurrentPage = pageNum;
@@ -93,21 +113,37 @@ public partial class ThreadListViewModel : ObservableObject
         {
             var allThreads = await _apiService.GetThreadListAsync(_currentBoardId, _currentPage);
 
+            SubForums.Clear();
+            foreach (var subForum in _apiService.LastSubForums)
+            {
+                SubForums.Add(subForum);
+            }
+            await Task.WhenAll(SubForums.Select(LoadForumLogoAsync));
+
             // ✅ 改进：从 ApiService 获取保存的 XML 内容来检测登录状态
             _lastThreadListXml = _apiService.LastPageContent;
             DetectLoginStatus(_lastThreadListXml);
+
+            var blockedUserIds = await _userBlockService.GetEnabledBlockedUserIdsAsync();
+            allThreads = allThreads
+                .Where(thread => string.IsNullOrWhiteSpace(thread.AuthorId) || !blockedUserIds.Contains(thread.AuthorId))
+                .ToList();
 
             //  改进：分别处理置顶帖和普通帖子
             var stickyList = allThreads.Where(t => t.IsSticky).ToList();
             var regularList = allThreads.Where(t => !t.IsSticky && t.Id != "ERROR").ToList();
 
             await Task.WhenAll(stickyList.Concat(regularList).Select(LoadStampSourceAsync));
+            await Task.WhenAll(regularList.Where(thread => thread.IsPhotoLayout).Select(LoadCoverImageSourceAsync));
 
             // 检查是否有错误
             var errorThread = allThreads.FirstOrDefault(t => t.Id == "ERROR");
             if (errorThread != null)
             {
                 HasThreads = false;
+                HasStickyThreads = false;
+                HasRegularThreads = false;
+                HasSubForums = false;
                 CanGoToPreviousPage = false;
                 CanGoToNextPage = false;
                 ErrorMessage = errorThread.Title;
@@ -128,7 +164,11 @@ public partial class ThreadListViewModel : ObservableObject
                 Threads.Add(thread);
             }
 
-            HasThreads = regularList.Count > 0; // 基于普通帖子判断是否有内容
+            HasStickyThreads = StickyThreads.Count > 0;
+            HasRegularThreads = Threads.Count > 0;
+            HasStandardThreads = HasRegularThreads && !IsPhotoForum;
+            HasSubForums = SubForums.Count > 0;
+            HasThreads = HasStickyThreads || HasRegularThreads || HasSubForums;
 
             // Update pagination buttons
             CanGoToPreviousPage = _currentPage > 1;
@@ -152,18 +192,87 @@ public partial class ThreadListViewModel : ObservableObject
         }
     }
 
+    private static async Task LoadCoverImageSourceAsync(ThreadInfo thread)
+    {
+        var coverUrl = thread.CoverImageUrl?.Trim();
+        if (string.IsNullOrEmpty(coverUrl))
+            return;
+
+        if (!Uri.TryCreate(coverUrl, UriKind.Absolute, out var coverUri) ||
+            (coverUri.Scheme != Uri.UriSchemeHttp && coverUri.Scheme != Uri.UriSchemeHttps))
+        {
+            coverUrl = ApiService.BaseUrl.TrimEnd('/') + "/" + coverUrl.TrimStart('/');
+        }
+
+        try
+        {
+            var imageSource = await ImageDataLoader.LoadAsync(coverUrl);
+            if (imageSource != null)
+            {
+                thread.CoverImageSource = imageSource;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Photo cover image loading failed: {coverUrl}, {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task SelectSubForumAsync(ForumSection subForum)
+    {
+        if (subForum == null || string.IsNullOrWhiteSpace(subForum.Id))
+        {
+            ErrorMessage = "Invalid subforum selected";
+            return;
+        }
+
+        try
+        {
+            var parameters = new Dictionary<string, object>
+            {
+                { "boardId", subForum.Id },
+                { "forumName", subForum.Name ?? "Forum" }
+            };
+
+            await _navigationService.NavigateToAsync("threadlist", parameters);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Select subforum error: {ex.Message}");
+            ErrorMessage = "Failed to navigate to subforum";
+        }
+    }
+
     private static async Task LoadStampSourceAsync(ThreadInfo thread)
     {
         var stampUrl = thread.StampUrl?.Trim();
         if (string.IsNullOrEmpty(stampUrl))
             return;
 
+        var isAbsoluteHttpUrl = Uri.TryCreate(stampUrl, UriKind.Absolute, out var absoluteUri) &&
+                                (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps);
+
+        if (isAbsoluteHttpUrl)
+        {
+            // 已经是绝对 URL，不再重复拼接论坛基地址。
+        }
+        else if (stampUrl.StartsWith("//", StringComparison.Ordinal))
+        {
+            stampUrl = "https:" + stampUrl;
+        }
+        else if (stampUrl.StartsWith("/", StringComparison.Ordinal) ||
+                 stampUrl.Contains("/", StringComparison.Ordinal))
+        {
+            stampUrl = ApiService.BaseUrl.TrimEnd('/') + "/" + stampUrl.TrimStart('/');
+        }
+
         try
         {
-            var imageBytes = await HttpClientManager.Instance.GetByteArrayAsync(stampUrl);
-            if (imageBytes.Length > 0)
+            var imageSource = await ImageDataLoader.LoadAsync(stampUrl);
+            if (imageSource != null)
             {
-                thread.StampSource = CreateStampImageSource(imageBytes);
+                thread.StampSource = imageSource;
             }
         }
         catch (Exception ex)
@@ -172,20 +281,53 @@ public partial class ThreadListViewModel : ObservableObject
         }
     }
 
-    private static ImageSource CreateStampImageSource(byte[] imageBytes)
+    private static async Task LoadForumLogoAsync(ForumSection forum)
     {
-#if ANDROID
-        using var bitmap = Android.Graphics.BitmapFactory.DecodeByteArray(imageBytes, 0, imageBytes.Length);
-        if (bitmap != null)
-        {
-            using var output = new MemoryStream();
-            bitmap.Compress(Android.Graphics.Bitmap.CompressFormat.Png, 100, output);
-            var firstFrameBytes = output.ToArray();
-            return ImageSource.FromStream(() => new MemoryStream(firstFrameBytes, writable: false));
-        }
-#endif
+        var logoUrl = forum.LogoUrl?.Trim();
+        if (string.IsNullOrEmpty(logoUrl))
+            return;
 
-        return ImageSource.FromStream(() => new MemoryStream(imageBytes, writable: false));
+        var isAbsoluteHttpUrl = Uri.TryCreate(logoUrl, UriKind.Absolute, out var absoluteUri) &&
+                                (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps);
+
+        if (isAbsoluteHttpUrl)
+        {
+            // 已经是绝对 URL，不再重复拼接论坛基地址。
+        }
+        else if (logoUrl.StartsWith("//", StringComparison.Ordinal))
+        {
+            logoUrl = "https:" + logoUrl;
+        }
+        else if (logoUrl.StartsWith("/", StringComparison.Ordinal) ||
+                 logoUrl.Contains("/", StringComparison.Ordinal))
+        {
+            logoUrl = ApiService.BaseUrl.TrimEnd('/') + "/" + logoUrl.TrimStart('/');
+        }
+
+        if (!Uri.TryCreate(logoUrl, UriKind.Absolute, out var uri))
+        {
+            forum.LogoSource = ImageSource.FromFile(logoUrl);
+            return;
+        }
+
+        if (!Uri.TryCreate(logoUrl, UriKind.Absolute, out uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return;
+        }
+
+        try
+        {
+            var imageSource = await ForumLogoCache.LoadAsync(logoUrl);
+            if (imageSource != null)
+            {
+                forum.LogoSource = imageSource;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Subforum logo loading failed: {logoUrl}, {ex.Message}");
+        }
     }
 
     /// <summary>

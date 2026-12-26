@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using PCBetaMAUI.Models;
 using PCBetaMAUI.Services;
+using PCBetaMAUI;
 
 namespace PCBetaMAUI.ViewModels;
 
@@ -33,6 +34,69 @@ public partial class MyProfileViewModel : ObservableObject
         _navigationService = new NavigationService();
     }
 
+    [RelayCommand]
+    public async Task OpenBlockSettingsAsync()
+    {
+        await _navigationService.NavigateToAsync("userblocksettings");
+    }
+
+    [RelayCommand]
+    public async Task OpenViewHistoryAsync()
+    {
+        await _navigationService.NavigateToAsync("userviewhistory");
+    }
+
+    [RelayCommand]
+    public async Task LogoutAsync()
+    {
+        try
+        {
+            var logoutUrl = UserCredentialsService.Instance.LogoutUrl;
+            if (!string.IsNullOrEmpty(logoutUrl))
+            {
+                Debug.WriteLine($"Logging out with URL: {logoutUrl}");
+                using var httpClient = new HttpClient();
+                try
+                {
+                    await httpClient.GetAsync(logoutUrl);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Logout URL call error: {ex.Message}");
+                }
+            }
+            else
+            {
+                await _apiService.LogoutAsync();
+            }
+
+            await HttpClientManager.ResetHttpClientAsync();
+            UserCredentialsService.Instance.Clear();
+
+            var passwordService = new PasswordSecurityService();
+            var lastUsername = await passwordService.GetLastUsernameAsync();
+            if (!string.IsNullOrEmpty(lastUsername))
+            {
+                await passwordService.ClearPasswordAsync(lastUsername);
+                await passwordService.ClearSecurityAnswerAsync(lastUsername);
+            }
+
+            if (Shell.Current is AppShell appShell)
+            {
+                appShell.SetLoginStatus(false);
+                appShell.UserName.Text = "欢迎您！游客，请登录";
+                appShell.UserAvatar.Source = "defalut_avatar_big.png";
+            }
+
+            await Shell.Current.GoToAsync("/login");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Logout error: {ex.Message}");
+            await Shell.Current.DisplayAlert("错误", "退出失败", "确定");
+        }
+    }
+
     /// <summary>
     /// Load user profile from API
     /// </summary>
@@ -48,8 +112,6 @@ public partial class MyProfileViewModel : ObservableObject
 
             if (profile != null)
             {
-                //处理SVG头像
-                await CheckUserAvatar(profile);
                 await LoadProfileImagesAsync(profile);
                 ProfileInfo = profile;
 
@@ -75,13 +137,27 @@ public partial class MyProfileViewModel : ObservableObject
     {
         profile.AvatarSource = await ImageDataLoader.LoadAsync(profile.AvatarUrl);
 
-        if (profile.Medals == null)
-            return;
+        var imageLoadTasks = new List<Task>();
 
-        await Task.WhenAll(profile.Medals.Select(async medal =>
+        if (profile.Medals != null)
         {
-            medal.ImageSource = await ImageDataLoader.LoadAsync(medal.ImageUrl);
+            imageLoadTasks.AddRange(profile.Medals.Select(async medal =>
+            {
+                medal.ImageSource = await ImageDataLoader.LoadAsync(medal.ImageUrl);
+            }));
+        }
+
+        imageLoadTasks.AddRange(profile.ManagementGroups.Select(async group =>
+        {
+            group.LogoSource = await ImageDataLoader.LoadAsync(group.LogoUrl);
         }));
+
+        imageLoadTasks.AddRange(profile.UserGroups.Select(async group =>
+        {
+            group.LogoSource = await ImageDataLoader.LoadAsync(group.LogoUrl);
+        }));
+
+        await Task.WhenAll(imageLoadTasks);
     }
 
     /// <summary>
@@ -102,18 +178,4 @@ public partial class MyProfileViewModel : ObservableObject
         await LoadProfileAsync();
     }
 
-    public async Task CheckUserAvatar(UserProfileInfo userProfileInfo)
-    {
-        if (userProfileInfo.AvatarUrl.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-        {
-            userProfileInfo.AvatarUrl = "defalut_avatar_big.png";
-        }
-        else
-        {
-            if (await _apiService.IsUserAvatarSVGAsync(userProfileInfo.AvatarUrl))
-            {
-                userProfileInfo.AvatarUrl = "defalut_avatar_big.png";
-            }
-        }
-    }
 }

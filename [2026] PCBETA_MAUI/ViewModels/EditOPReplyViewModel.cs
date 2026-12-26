@@ -56,9 +56,185 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
     private bool _ordertype = false;
     private bool _allownoticeauthor = true;
     private bool _usesig = true;
+    private bool _isPollPost;
+    private bool _isRewardPost;
+    private string _rewardPrice = "10";
+    private string _rewardPriceAfterTax = "11";
+    private int _minimumRewardPrice = 10;
+    private string _rewardPriceHint = string.Empty;
+    private string _rewardTimeoutHint = string.Empty;
+    private string _rewardPriceValidationMessage = string.Empty;
+    private bool _isDebatePost;
+    private string _affirmPoint = string.Empty;
+    private string _negaPoint = string.Empty;
+    private DateTime _debateEndDate = DateTime.Today.AddDays(7);
+    private TimeSpan _debateEndTime = new(23, 59, 0);
+    private string _umpire = string.Empty;
+    private string _umpireValidationMessage = string.Empty;
+    private bool _isUmpireValid;
+    private bool _isCheckingUmpire;
+    private string _checkedUmpire = string.Empty;
+    private string _pollMaxChoices = "1";
+    private string _pollExpiration = string.Empty;
+    private bool _pollVisibility;
+    private bool _pollOvert;
+    private bool _canAddPollOption = true;
+    private string _pollPage = "1";
+    private string _pollUploadAlbum = string.Empty;
+    private string _pollNewAlbum = string.Empty;
+    private readonly List<string> _unusedAttachmentIds = new();
+    private const int MaxPollOptions = 30;
 
     public ObservableCollection<UploadedFileInfo> UploadedImages { get; }
     public ObservableCollection<UploadedFileInfo> UploadedAttachments { get; }
+    public ObservableCollection<NewThreadPollOption> PollOptions { get; } = new();
+
+    public bool IsPollPost
+    {
+        get => _isPollPost;
+        private set => SetProperty(ref _isPollPost, value);
+    }
+
+    public bool IsDebatePost
+    {
+        get => _isDebatePost;
+        private set => SetProperty(ref _isDebatePost, value);
+    }
+
+    public string AffirmPoint
+    {
+        get => _affirmPoint;
+        set => SetProperty(ref _affirmPoint, value);
+    }
+
+    public string NegaPoint
+    {
+        get => _negaPoint;
+        set => SetProperty(ref _negaPoint, value);
+    }
+
+    public DateTime DebateEndDate
+    {
+        get => _debateEndDate;
+        set => SetProperty(ref _debateEndDate, value);
+    }
+
+    public TimeSpan DebateEndTime
+    {
+        get => _debateEndTime;
+        set => SetProperty(ref _debateEndTime, value);
+    }
+
+    public string Umpire
+    {
+        get => _umpire;
+        set
+        {
+            if (SetProperty(ref _umpire, value))
+            {
+                var username = value?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(username))
+                {
+                    IsUmpireValid = true;
+                    UmpireValidationMessage = string.Empty;
+                    _checkedUmpire = string.Empty;
+                }
+                else if (!string.Equals(username, _checkedUmpire, StringComparison.Ordinal))
+                {
+                    IsUmpireValid = false;
+                    UmpireValidationMessage = string.Empty;
+                }
+            }
+        }
+    }
+
+    public string UmpireValidationMessage
+    {
+        get => _umpireValidationMessage;
+        private set => SetProperty(ref _umpireValidationMessage, value);
+    }
+
+    public bool IsUmpireValid
+    {
+        get => _isUmpireValid;
+        private set => SetProperty(ref _isUmpireValid, value);
+    }
+
+    public bool IsCheckingUmpire
+    {
+        get => _isCheckingUmpire;
+        private set => SetProperty(ref _isCheckingUmpire, value);
+    }
+
+    public string RewardPriceHint
+    {
+        get => _rewardPriceHint;
+        private set => SetProperty(ref _rewardPriceHint, value);
+    }
+
+    public string RewardTimeoutHint
+    {
+        get => _rewardTimeoutHint;
+        private set => SetProperty(ref _rewardTimeoutHint, value);
+    }
+
+    public bool IsRewardPost
+    {
+        get => _isRewardPost;
+        private set => SetProperty(ref _isRewardPost, value);
+    }
+
+    public string RewardPrice
+    {
+        get => _rewardPrice;
+        set
+        {
+            if (SetProperty(ref _rewardPrice, value))
+                UpdateRewardPricePreview();
+        }
+    }
+
+    public string RewardPriceAfterTax
+    {
+        get => _rewardPriceAfterTax;
+        private set => SetProperty(ref _rewardPriceAfterTax, value);
+    }
+
+    public string RewardPriceValidationMessage
+    {
+        get => _rewardPriceValidationMessage;
+        private set => SetProperty(ref _rewardPriceValidationMessage, value);
+    }
+
+    public string PollMaxChoices
+    {
+        get => _pollMaxChoices;
+        set => SetProperty(ref _pollMaxChoices, value);
+    }
+
+    public string PollExpiration
+    {
+        get => _pollExpiration;
+        set => SetProperty(ref _pollExpiration, value);
+    }
+
+    public bool PollVisibility
+    {
+        get => _pollVisibility;
+        set => SetProperty(ref _pollVisibility, value);
+    }
+
+    public bool PollOvert
+    {
+        get => _pollOvert;
+        set => SetProperty(ref _pollOvert, value);
+    }
+
+    public bool CanAddPollOption
+    {
+        get => _canAddPollOption;
+        private set => SetProperty(ref _canAddPollOption, value);
+    }
 
     // 绑定属性
     public string PostContent
@@ -244,7 +420,14 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
     public IAsyncRelayCommand<UploadedFileInfo> InsertImageCommand { get; }
     public IAsyncRelayCommand<UploadedFileInfo> InsertAttachmentCommand { get; }
     public IAsyncRelayCommand SubmitEditCommand { get; }
+    public IAsyncRelayCommand CheckUmpireCommand { get; }
     public IAsyncRelayCommand CancelCommand { get; }
+    public IRelayCommand AddPollOptionCommand { get; }
+    public IRelayCommand<NewThreadPollOption> MovePollOptionUpCommand { get; }
+    public IRelayCommand<NewThreadPollOption> MovePollOptionDownCommand { get; }
+    public IAsyncRelayCommand<NewThreadPollOption> PickPollOptionImageCommand { get; }
+    public IRelayCommand<NewThreadPollOption> RemovePollOptionImageCommand { get; }
+    public IRelayCommand<NewThreadPollOption> RemovePollOptionCommand { get; }
 
     /// <summary>
     /// 无参构造函数 - 用于 XAML 数据绑定和 Shell 导航
@@ -272,7 +455,14 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
         InsertImageCommand = new AsyncRelayCommand<UploadedFileInfo>(OnInsertImageAsync);
         InsertAttachmentCommand = new AsyncRelayCommand<UploadedFileInfo>(OnInsertAttachmentAsync);
         SubmitEditCommand = new AsyncRelayCommand(OnSubmitEditAsync);
+        CheckUmpireCommand = new AsyncRelayCommand(CheckUmpireAsync);
         CancelCommand = new AsyncRelayCommand(OnCancelAsync);
+        AddPollOptionCommand = new RelayCommand(AddPollOption);
+        MovePollOptionUpCommand = new RelayCommand<NewThreadPollOption>(MovePollOptionUp);
+        MovePollOptionDownCommand = new RelayCommand<NewThreadPollOption>(MovePollOptionDown);
+        PickPollOptionImageCommand = new AsyncRelayCommand<NewThreadPollOption>(OnPickPollOptionImageAsync);
+        RemovePollOptionImageCommand = new RelayCommand<NewThreadPollOption>(RemovePollOptionImage);
+        RemovePollOptionCommand = new RelayCommand<NewThreadPollOption>(RemovePollOption);
 
         UpdateSubmitButtonState();
     }
@@ -319,10 +509,20 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (ApiService.TryExtractAlertMessage(pageHtml, out var alertMessage))
+            {
+                Debug.WriteLine($"⚠️ 编辑页面返回提示信息: {alertMessage}");
+                await ShowErrorAlert("编辑提示", alertMessage);
+                await GoBackAsync();
+                return;
+            }
+
             // 从HTML中提取关键数据
             _formhash = ExtractFormHashFromHtml(pageHtml);
             _uid = ExtractUidFromHtml(pageHtml);
             _hash = ExtractHashFromHtml(pageHtml);
+
+            await ParsePollDataFromHtmlAsync(pageHtml);
 
             Posttime = ExtractPostTimeFromHtml(pageHtml);
             var originalContent = ExtractMessageFromHtml(pageHtml);
@@ -353,19 +553,12 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
                 Debug.WriteLine($"✅ 设置主题分类: {extractedTypeId}");
             }
 
-            // 解析其他表单参数
             ParseExtraParametersFromHtml(pageHtml);
-
-            // 解析主题分类选项
             ParseTypeIdOptionsFromHtml(pageHtml);
-
-            // 解析阅读权限选项
             ParseReadpermOptionsFromHtml(pageHtml);
-
-            // 加载已有的附件
             await LoadExistingAttachmentsAsync(pageHtml);
 
-            Debug.WriteLine($"✅ 编辑页面数据加载完成");
+            Debug.WriteLine("✅ 编辑页面数据加载完成");
         }
         catch (Exception ex)
         {
@@ -376,6 +569,450 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
         {
             IsLoading = false;
         }
+    }
+
+    private async Task ParsePollDataFromHtmlAsync(string html)
+    {
+        try
+        {
+            IsRewardPost = System.Text.RegularExpressions.Regex.IsMatch(
+                html,
+                "<input\\b(?=[^>]*\\btype\\s*=\\s*['\\\"]hidden['\\\"])(?=[^>]*\\bname\\s*=\\s*['\\\"]special['\\\"])(?=[^>]*\\bvalue\\s*=\\s*['\\\"]3['\\\"])[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            IsDebatePost = System.Text.RegularExpressions.Regex.IsMatch(
+                html,
+                "<input\\b(?=[^>]*\\btype\\s*=\\s*['\\\"]hidden['\\\"])(?=[^>]*\\bname\\s*=\\s*['\\\"]special['\\\"])(?=[^>]*\\bvalue\\s*=\\s*['\\\"]5['\\\"])[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (IsDebatePost)
+                ParseDebateParametersFromHtml(html);
+
+            if (IsRewardPost)
+            {
+                var panelMatch = System.Text.RegularExpressions.Regex.Match(
+                    html,
+                    @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bexfm\b[^""']*[""'])[^>]*>(?<content>.*?)</div\s*>",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                var rewardPanel = panelMatch.Success ? panelMatch.Groups["content"].Value : html;
+                var rewardPriceMatch = System.Text.RegularExpressions.Regex.Match(
+                    rewardPanel,
+                    "<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]rewardprice['\\\"])(?<attrs>[^>]*)>",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                var rewardValueMatch = System.Text.RegularExpressions.Regex.Match(
+                    rewardPriceMatch.Groups["attrs"].Value,
+                    "\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                if (rewardValueMatch.Success)
+                {
+                    var originalPrice = System.Net.WebUtility.HtmlDecode(rewardValueMatch.Groups["value"].Value);
+                    _minimumRewardPrice = int.TryParse(originalPrice, out var parsedPrice) ? parsedPrice : 10;
+                    RewardPrice = originalPrice;
+                }
+
+                var rewardHints = System.Text.RegularExpressions.Regex.Matches(
+                    rewardPanel,
+                    @"<p\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bmtn\b[^""']*\bxg1\b[^""']*[""'])[^>]*>(?<text>.*?)</p\s*>",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                RewardPriceHint = rewardHints.Count > 0 ? ExtractHtmlText(rewardHints[0].Groups["text"].Value) : string.Empty;
+                RewardTimeoutHint = rewardHints.Count > 1 ? ExtractHtmlText(rewardHints[1].Groups["text"].Value) : string.Empty;
+
+                if (!rewardValueMatch.Success)
+                    UpdateRewardPricePreview();
+            }
+
+            IsPollPost = System.Text.RegularExpressions.Regex.IsMatch(
+                html,
+                "<input\\b(?=[^>]*\\btype\\s*=\\s*['\\\"]hidden['\\\"])(?=[^>]*\\bname\\s*=\\s*['\\\"]polls['\\\"])(?=[^>]*\\bvalue\\s*=\\s*['\\\"]yes['\\\"])[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            PollOptions.Clear();
+            if (!IsPollPost)
+            {
+                Debug.WriteLine("ℹ️ 当前编辑帖子不是投票帖");
+                return;
+            }
+
+            var optionMatches = System.Text.RegularExpressions.Regex.Matches(
+                html,
+                "<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]polloption\\[(?<id>\\d+)\\]['\\\"])(?<attrs>[^>]*)>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            foreach (System.Text.RegularExpressions.Match optionMatch in optionMatches)
+            {
+                var optionId = optionMatch.Groups["id"].Value;
+                var attributes = optionMatch.Groups["attrs"].Value;
+                var valueMatch = System.Text.RegularExpressions.Regex.Match(
+                    attributes,
+                    "\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                var option = new NewThreadPollOption
+                {
+                    OptionId = optionId,
+                    Text = valueMatch.Success ? System.Net.WebUtility.HtmlDecode(valueMatch.Groups["value"].Value) : string.Empty,
+                    DisplayOrder = ExtractPollValue(html, $"displayorder\\[{System.Text.RegularExpressions.Regex.Escape(optionId)}\\]") ?? "0"
+                };
+
+                option.PollImageAid = ExtractPollValue(html, $"pollimage\\[{System.Text.RegularExpressions.Regex.Escape(optionId)}\\]") ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(option.PollImageAid))
+                {
+                    var imageUrl = ExtractPollImageUrl(html, optionId);
+                    option.PollImageUrl = imageUrl ?? string.Empty;
+                    option.PollImageSource = await ImageDataLoader.LoadAsync(option.PollImageUrl);
+                }
+
+                PollOptions.Add(option);
+            }
+
+            PollMaxChoices = ExtractPollValue(html, "maxchoices") ?? "1";
+            PollExpiration = ExtractPollValue(html, "expiration") ?? string.Empty;
+            PollVisibility = ExtractPollCheckbox(html, "visibilitypoll");
+            PollOvert = ExtractPollCheckbox(html, "overt");
+            _pollPage = ExtractPollValue(html, "page") ?? "1";
+            _pollUploadAlbum = ExtractSelectedPollValue(html, "uploadalbum") ?? ExtractPollValue(html, "uploadalbum") ?? string.Empty;
+            _pollNewAlbum = ExtractPollValue(html, "newalbum") ?? "请输入相册名称";
+            _unusedAttachmentIds.Clear();
+            var unusedMatches = System.Text.RegularExpressions.Regex.Matches(
+                html,
+                "<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]unused\\[\\]['\\\"])[^>]*\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            foreach (System.Text.RegularExpressions.Match unusedMatch in unusedMatches)
+                _unusedAttachmentIds.Add(System.Net.WebUtility.HtmlDecode(unusedMatch.Groups["value"].Value));
+            CanAddPollOption = PollOptions.Count < MaxPollOptions;
+            Debug.WriteLine($"✅ 投票帖解析完成: {PollOptions.Count} 个已有选项");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析编辑投票数据失败: {ex.Message}");
+        }
+    }
+
+    private void ParseDebateParametersFromHtml(string html)
+    {
+        try
+        {
+            var panelStart = System.Text.RegularExpressions.Regex.Match(
+                html,
+                @"<div\b(?=[^>]*\bclass\s*=\s*[""'][^""']*\bexfm\b[^""']*[""'])[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var panel = panelStart.Success ? ExtractDivPanel(html, panelStart) : html;
+
+            AffirmPoint = ExtractTextAreaValue(panel, "affirmpoint");
+            NegaPoint = ExtractTextAreaValue(panel, "negapoint");
+            Umpire = ExtractInputValue(panel, "umpire");
+            _checkedUmpire = Umpire.Trim();
+            IsUmpireValid = true;
+            UmpireValidationMessage = string.Empty;
+
+            var endTime = ExtractInputValue(panel, "endtime");
+            if (DateTime.TryParseExact(endTime, "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsedEndTime))
+            {
+                DebateEndDate = parsedEndTime.Date;
+                DebateEndTime = parsedEndTime.TimeOfDay;
+            }
+
+            Debug.WriteLine($"✅ 辩论帖设置已加载: 正方字数={AffirmPoint.Length}, 反方字数={NegaPoint.Length}, 裁判={Umpire}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 解析编辑辩论数据失败: {ex.Message}");
+        }
+    }
+
+    private static string ExtractDivPanel(string html, System.Text.RegularExpressions.Match openingTag)
+    {
+        var divTags = System.Text.RegularExpressions.Regex.Matches(
+            html,
+            @"</?div\b[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var depth = 1;
+        foreach (System.Text.RegularExpressions.Match tag in divTags)
+        {
+            if (tag.Index < openingTag.Index + openingTag.Length)
+                continue;
+
+            if (tag.Value.StartsWith("</", StringComparison.Ordinal))
+                depth--;
+            else if (!tag.Value.EndsWith("/>", StringComparison.Ordinal))
+                depth++;
+
+            if (depth == 0)
+                return html.Substring(openingTag.Index + openingTag.Length, tag.Index - openingTag.Index - openingTag.Length);
+        }
+
+        return string.Empty;
+    }
+
+    private static string ExtractTextAreaValue(string html, string name)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $"<textarea\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]{System.Text.RegularExpressions.Regex.Escape(name)}['\\\"])[^>]*>(?<value>.*?)</textarea\\s*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        return match.Success ? System.Net.WebUtility.HtmlDecode(match.Groups["value"].Value).Trim() : string.Empty;
+    }
+
+    private static string ExtractInputValue(string html, string name)
+    {
+        var inputMatch = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $"<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]{System.Text.RegularExpressions.Regex.Escape(name)}['\\\"])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!inputMatch.Success)
+            return string.Empty;
+
+        var valueMatch = System.Text.RegularExpressions.Regex.Match(
+            inputMatch.Value,
+            "\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        return valueMatch.Success ? System.Net.WebUtility.HtmlDecode(valueMatch.Groups["value"].Value).Trim() : string.Empty;
+    }
+
+    private async Task CheckUmpireAsync()
+    {
+        var username = Umpire.Trim();
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            IsUmpireValid = true;
+            UmpireValidationMessage = string.Empty;
+            _checkedUmpire = string.Empty;
+            return;
+        }
+
+        IsCheckingUmpire = true;
+        IsUmpireValid = false;
+        UmpireValidationMessage = "正在检查裁判用户名...";
+        try
+        {
+            var (isValid, message) = await _apiService.CheckUserExistsAsync(username);
+            IsUmpireValid = isValid;
+            UmpireValidationMessage = message;
+            _checkedUmpire = isValid ? username : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            IsUmpireValid = false;
+            _checkedUmpire = string.Empty;
+            UmpireValidationMessage = "裁判用户名检查失败，请稍后重试";
+            Debug.WriteLine($"❌ 检查裁判用户名失败: {ex.Message}");
+        }
+        finally
+        {
+            IsCheckingUmpire = false;
+        }
+    }
+
+    private static string ExtractHtmlText(string html)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(html, "<.*?>", string.Empty);
+        return System.Net.WebUtility.HtmlDecode(text).Trim();
+    }
+
+    private void UpdateRewardPricePreview()
+    {
+        if (!int.TryParse(RewardPrice, out var price))
+        {
+            RewardPriceAfterTax = string.Empty;
+            RewardPriceValidationMessage = string.IsNullOrWhiteSpace(RewardPrice) ? "请输入悬赏价格" : "填写无效";
+            return;
+        }
+
+        if (price > 32767)
+        {
+            RewardPriceAfterTax = string.Empty;
+            RewardPriceValidationMessage = "悬赏价格不能高于 32767";
+            return;
+        }
+
+        if (price < _minimumRewardPrice)
+        {
+            RewardPriceAfterTax = string.Empty;
+            RewardPriceValidationMessage = "不能降低悬赏积分";
+            return;
+        }
+
+        if (price < 10)
+        {
+            RewardPriceAfterTax = string.Empty;
+            RewardPriceValidationMessage = "悬赏价格不能低于 10";
+            return;
+        }
+
+        RewardPriceAfterTax = Math.Ceiling(price + price * 0.02).ToString();
+        RewardPriceValidationMessage = string.Empty;
+    }
+
+    private static string? ExtractPollValue(string html, string fieldNamePattern)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $"<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]{fieldNamePattern}['\\\"])(?<attrs>[^>]*)>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success)
+            return null;
+
+        var valueMatch = System.Text.RegularExpressions.Regex.Match(
+            match.Groups["attrs"].Value,
+            "\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        return valueMatch.Success ? System.Net.WebUtility.HtmlDecode(valueMatch.Groups["value"].Value) : string.Empty;
+    }
+
+    private static string? ExtractSelectedPollValue(string html, string fieldName)
+    {
+        var selectMatch = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $"<select\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]{System.Text.RegularExpressions.Regex.Escape(fieldName)}['\\\"])[^>]*>(?<options>.*?)</select>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!selectMatch.Success)
+            return null;
+
+        var optionMatch = System.Text.RegularExpressions.Regex.Match(
+            selectMatch.Groups["options"].Value,
+            "<option\\b(?=[^>]*\\bselected(?:\\s*=\\s*['\\\"]selected['\\\"])?)(?<attrs>[^>]*)>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!optionMatch.Success)
+            return null;
+
+        var valueMatch = System.Text.RegularExpressions.Regex.Match(
+            optionMatch.Groups["attrs"].Value,
+            "\\bvalue\\s*=\\s*(['\\\"])(?<value>.*?)\\1",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        return valueMatch.Success ? System.Net.WebUtility.HtmlDecode(valueMatch.Groups["value"].Value) : null;
+    }
+
+    private static string? ExtractPollImageUrl(string html, string optionId)
+    {
+        var aidPattern = System.Text.RegularExpressions.Regex.Escape(optionId);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $"<input\\b(?=[^>]*\\bname\\s*=\\s*['\\\"]pollimage\\[{aidPattern}\\]['\\\"])[^>]*>.*?<span\\b[^>]*id\\s*=\\s*['\\\"]poll_img_preview_\\d+_menu['\\\"][^>]*>(?<preview>.*?)</span>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!match.Success)
+            return null;
+
+        var imageMatch = System.Text.RegularExpressions.Regex.Match(
+            match.Groups["preview"].Value,
+            "<img\\b[^>]*\\bsrc\\s*=\\s*(['\\\"])(?<url>.*?)\\1",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!imageMatch.Success)
+            return null;
+
+        var imageUrl = System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value);
+        return Uri.TryCreate(imageUrl, UriKind.Absolute, out _)
+            ? imageUrl
+            : $"{ApiService.BaseUrl.TrimEnd('/')}/{imageUrl.TrimStart('/') }";
+    }
+
+    private static bool ExtractPollCheckbox(string html, string fieldName)
+    {
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            html,
+            $"<input\\b(?=[^>]*\\btype\\s*=\\s*['\\\"]checkbox['\\\"])(?=[^>]*\\bname\\s*=\\s*['\\\"]{fieldName}['\\\"])(?=[^>]*\\bchecked(?:\\s*=\\s*['\\\"]checked['\\\"])?)[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    private void AddPollOption()
+    {
+        if (!IsPollPost || PollOptions.Count >= MaxPollOptions)
+            return;
+
+        PollOptions.Add(new NewThreadPollOption());
+        CanAddPollOption = PollOptions.Count < MaxPollOptions;
+    }
+
+    private void RemovePollOption(NewThreadPollOption? option)
+    {
+        if (option is null || !string.IsNullOrEmpty(option.OptionId))
+            return;
+
+        PollOptions.Remove(option);
+        CanAddPollOption = PollOptions.Count < MaxPollOptions;
+    }
+
+    private void MovePollOptionUp(NewThreadPollOption? option)
+    {
+        var index = option is null ? -1 : PollOptions.IndexOf(option);
+        if (index > 0)
+        {
+            PollOptions.Move(index, index - 1);
+        }
+    }
+
+    private void MovePollOptionDown(NewThreadPollOption? option)
+    {
+        var index = option is null ? -1 : PollOptions.IndexOf(option);
+        if (index >= 0 && index < PollOptions.Count - 1)
+        {
+            PollOptions.Move(index, index + 1);
+        }
+    }
+
+    private async Task OnPickPollOptionImageAsync(NewThreadPollOption? option)
+    {
+        if (option is null || option.IsUploadingImage)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(option.OptionId) && string.IsNullOrWhiteSpace(option.PollImageAid))
+        {
+            await ShowErrorAlert("无法添加图片", "已有但原本没有图片的投票选项不支持添加图片");
+            return;
+        }
+
+        try
+        {
+            var file = await FilePicker.PickAsync(new PickOptions
+            {
+                FileTypes = FilePickerFileType.Images,
+                PickerTitle = "选择投票选项图片"
+            });
+            if (file is null)
+                return;
+
+            var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (extension is not (".jpg" or ".jpeg" or ".gif" or ".png" or ".bmp"))
+            {
+                await ShowErrorAlert("图片格式不支持", "投票选项图片仅支持 JPG、JPEG、GIF、PNG 和 BMP 格式");
+                return;
+            }
+
+            if (new FileInfo(file.FullPath).Length > 2 * 1024 * 1024)
+            {
+                await ShowErrorAlert("图片过大", "投票选项图片不能超过 2 MB");
+                return;
+            }
+
+            option.IsUploadingImage = true;
+            var previousAid = option.PollImageAid;
+            var existingAid = !string.IsNullOrWhiteSpace(option.OptionId) ? previousAid : null;
+            var result = await _apiService.UploadPollOptionImageAsync(file.FullPath, _uid, _hash, BoardId, existingAid);
+            if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.Aid))
+            {
+                await ShowErrorAlert("上传失败", result.ErrorMessage ?? "投票选项图片上传失败");
+                return;
+            }
+
+            option.PollImageAid = result.Aid;
+            option.PollImageUrl = result.SmallImageUrl ?? result.BigImageUrl ?? string.Empty;
+            option.PollImageSource = await ImageDataLoader.LoadAsync(option.PollImageUrl);
+            option.IsPollImageReplaced = !string.IsNullOrWhiteSpace(option.OptionId) &&
+                                         !string.IsNullOrWhiteSpace(previousAid);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 编辑投票图片上传失败: {ex.Message}");
+            await ShowErrorAlert("上传失败", ex.Message);
+        }
+        finally
+        {
+            option.IsUploadingImage = false;
+        }
+    }
+
+    private static void RemovePollOptionImage(NewThreadPollOption? option)
+    {
+        if (option is null)
+            return;
+
+        option.PollImageAid = string.Empty;
+        option.PollImageUrl = string.Empty;
+        option.PollImageSource = null;
     }
 
     /// <summary>
@@ -458,7 +1095,7 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             {
                 var content = match.Groups[1].Value;
                 content = System.Net.WebUtility.HtmlDecode(content);
-                return content.Trim();
+                return NormalizeLineEndings(content).Trim();
             }
 
             match = System.Text.RegularExpressions.Regex.Match(
@@ -471,7 +1108,7 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             {
                 var content = match.Groups[1].Value;
                 content = System.Net.WebUtility.HtmlDecode(content);
-                return content.Trim();
+                return NormalizeLineEndings(content).Trim();
             }
 
             Debug.WriteLine($"⚠️ 未找到message内容");
@@ -482,6 +1119,11 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             Debug.WriteLine($"❌ 提取message失败: {ex.Message}");
             return "";
         }
+    }
+
+    private static string NormalizeLineEndings(string content)
+    {
+        return content.Replace("\r\n", "\n").Replace('\r', '\n');
     }
 
     /// <summary>
@@ -551,13 +1193,31 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
         try
         {
             var options = new List<(string id, string name)>();
-            var regex = new System.Text.RegularExpressions.Regex(
-                @"<option\s+value=""([^""]+)""[^>]*>([^<]+)</option>",
+
+            // 先限定到主题分类对应的 select，避免把页面中其它下拉框的 option 混入。
+            var selectPattern = @"<select[^>]*name=""typeid""[^>]*>(.*?)</select>";
+            var selectMatch = System.Text.RegularExpressions.Regex.Match(
+                html,
+                selectPattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+                System.Text.RegularExpressions.RegexOptions.Singleline
+            );
+
+            if (!selectMatch.Success)
+            {
+                Debug.WriteLine("⚠️ 未找到 typeid select 块");
+                TypeIdOptions = options;
+                return;
+            }
+
+            var optionPattern = @"<option[^>]*value=""([^""]+)""[^>]*>([^<]+)</option>";
+            var optionMatches = System.Text.RegularExpressions.Regex.Matches(
+                selectMatch.Groups[1].Value,
+                optionPattern,
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase
             );
 
-            var matches = regex.Matches(html);
-            foreach (System.Text.RegularExpressions.Match match in matches)
+            foreach (System.Text.RegularExpressions.Match match in optionMatches)
             {
                 var id = match.Groups[1].Value;
                 var name = System.Net.WebUtility.HtmlDecode(match.Groups[2].Value.Trim());
@@ -569,11 +1229,8 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
                 Debug.WriteLine($"  - 主题分类: {id} = {name}");
             }
 
-            if (options.Count > 0)
-            {
-                TypeIdOptions = options;
-                Debug.WriteLine($"✅ 已加载 {options.Count} 个主题分类选项");
-            }
+            TypeIdOptions = options;
+            Debug.WriteLine($"✅ 已加载 {options.Count} 个主题分类选项");
         }
         catch (Exception ex)
         {
@@ -758,40 +1415,58 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             Debug.WriteLine("📎 开始加载已有的附件...");
 
             var xmlParsingService = new XmlParsingService();
-            var (existingImages, existingAttachments) = xmlParsingService.ExtractAttachmentsFromEditPageHtml(pageHtml);
+            var (existingImages, existingAttachments) = await xmlParsingService.ExtractAttachmentsFromEditPageHtmlAsync(pageHtml);
 
             UploadedImages.Clear();
             UploadedAttachments.Clear();
 
+            var isDarkMode = Application.Current?.RequestedTheme == AppTheme.Dark;
+
             foreach (var image in existingImages)
             {
-                UploadedImages.Add(new UploadedFileInfo
+                var fileInfo = new UploadedFileInfo
                 {
                     AttachmentId = image.AttachmentId,
+                    IsExistingAttachment = true,
                     FileName = image.FileName,
                     FileSize = image.FileSize,
                     Description = image.Description,
                     ReadPerm = image.ReadPerm,
                     Price = image.Price,
                     LocalPath = image.LocalPath,
-                    RemoteUrl = image.RemoteUrl
-                });
+                    RemoteUrl = string.IsNullOrWhiteSpace(image.RemoteUrl) ? image.LocalPath : image.RemoteUrl,
+                    StatusText = "已上传",
+                    StatusColor =isDarkMode ? Color.FromArgb("#7FA3FF") : Color.FromArgb("#4C6EF5")
+                };
+
+                var (thumbnailSource, fileSize) = await LoadThumbnailSourceWithFileSizeAsync(fileInfo.RemoteUrl);
+                fileInfo.ThumbnailSource = thumbnailSource;
+                fileInfo.FileSize = fileSize;
+                UploadedImages.Add(fileInfo);
                 Debug.WriteLine($"  ✅ 加载图片: {image.FileName} (ID={image.AttachmentId})");
             }
 
             foreach (var attachment in existingAttachments)
             {
-                UploadedAttachments.Add(new UploadedFileInfo
+                var fileInfo = new UploadedFileInfo
                 {
                     AttachmentId = attachment.AttachmentId,
+                    IsExistingAttachment = true,
+                    FileTypeIconUrl = attachment.FileTypeIconUrl,
                     FileName = attachment.FileName,
                     FileSize = attachment.FileSize,
                     Description = attachment.Description,
                     ReadPerm = attachment.ReadPerm,
                     Price = attachment.Price,
                     LocalPath = attachment.LocalPath,
-                    RemoteUrl = attachment.RemoteUrl
-                });
+                    RemoteUrl = attachment.RemoteUrl,
+                    StatusText = "已上传",
+                    StatusColor =isDarkMode ? Color.FromArgb("#7FA3FF") : Color.FromArgb("#4C6EF5")
+                };
+
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.FileTypeIconUrl);
+
+                UploadedAttachments.Add(fileInfo);
                 Debug.WriteLine($"  ✅ 加载附件: {attachment.FileName} (ID={attachment.AttachmentId})");
             }
 
@@ -801,6 +1476,40 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
         {
             Debug.WriteLine($"❌ 加载附件失败: {ex.Message}");
         }
+    }
+
+    private static async Task<ImageSource?> LoadThumbnailSourceAsync(string? imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await ImageDataLoader.LoadAsync(imageUrl);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 加载附件缩略图失败: {imageUrl}, {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Task<(ImageSource? imageSource, string fileSize)> LoadThumbnailSourceWithFileSizeAsync(string? imageUrl)
+    {
+        return ImageDataLoader.LoadWithFileSizeAsync(imageUrl);
+    }
+
+    private static bool IsImageFileName(string? fileName)
+    {
+        var extension = Path.GetExtension(fileName ?? string.Empty);
+        return extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) ||
+               extension.Equals(".svg", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -847,10 +1556,14 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             //var (formhash, uid, hash) = await GetAuthenticationParamsAsync();
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: true, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                fileInfo.RemoteUrl = detail.ImageUrl ?? fileInfo.RemoteUrl;
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.RemoteUrl);
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -859,7 +1572,7 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             else
             {
                 UploadedImages.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "图片上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "图片上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -921,10 +1634,13 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             //var (formhash, uid, hash) = await GetAuthenticationParamsAsync();
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: false, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.FileTypeIconUrl);
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -933,7 +1649,7 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
             else
             {
                 UploadedAttachments.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "附件上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "附件上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -1175,19 +1891,24 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
 
             var uploadResult = await _apiService.UploadFileAsync(uploadUrl, filePath, uid, hash, isImage, BoardId);
 
-            if (uploadResult == null)
+            if (uploadResult?.IsSuccess != true || uploadResult.Detail == null)
             {
-                Debug.WriteLine($"❌ 文件上传失败");
-                return null;
+                Debug.WriteLine($"❌ 文件上传失败: {uploadResult?.ErrorMessage ?? "未返回上传结果"}");
+                return uploadResult ?? new UploadResult { IsSuccess = false, ErrorMessage = "未返回上传结果" };
             }
 
-            Debug.WriteLine($"✅ 文件上传成功，附件ID: {uploadResult.AttachmentId}");
+            var detail = uploadResult.Detail;
+            Debug.WriteLine($"✅ 文件上传成功，附件ID: {detail.AttachmentId}");
 
-            if (!isImage && !string.IsNullOrEmpty(uploadResult.AttachmentId) && !string.IsNullOrEmpty(BoardId))
+            if (!string.IsNullOrEmpty(detail.AttachmentId) && !string.IsNullOrEmpty(BoardId))
             {
-                var isBindSuccess = await _apiService.BindAttachmentAsync(uploadResult.AttachmentId, BoardId, isImage);
+                var iconUrl = await _apiService.BindAttachmentAndGetIconUrlAsync(detail.AttachmentId, BoardId, isImage);
+                if (isImage)
+                    detail.ImageUrl = iconUrl;
+                else
+                    detail.FileTypeIconUrl = iconUrl;
 
-                if (isBindSuccess)
+                if (!string.IsNullOrWhiteSpace(iconUrl))
                     Debug.WriteLine($"✅ 附件绑定成功");
                 else
                     Debug.WriteLine($"⚠️ 附件绑定失败（但上传成功）");
@@ -1198,7 +1919,7 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 文件上传请求错误: {ex.Message}");
-            return null;
+            return new UploadResult { IsSuccess = false, ErrorMessage = ex.Message };
         }
     }
 
@@ -1234,6 +1955,81 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
                 return;
             }
 
+            PollPostData? pollPostData = null;
+            if (IsPollPost)
+            {
+                var validOptions = PollOptions.Where(option => !string.IsNullOrWhiteSpace(option.Text)).ToList();
+                if (validOptions.Count < 2 || validOptions.Count > MaxPollOptions)
+                {
+                    await ShowErrorAlert("投票设置", $"投票选项必须为 2 到 {MaxPollOptions} 项");
+                    return;
+                }
+
+                for (var index = 0; index < validOptions.Count; index++)
+                    validOptions[index].DisplayOrder = index.ToString();
+
+                if (!int.TryParse(PollMaxChoices, out var maxChoices) || maxChoices < 1 || maxChoices > validOptions.Count)
+                {
+                    await ShowErrorAlert("投票设置", $"最多可选票数必须在 1 到 {validOptions.Count} 之间");
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(PollExpiration) &&
+                    (!int.TryParse(PollExpiration, out var expiration) || expiration < 0))
+                {
+                    await ShowErrorAlert("投票设置", "记票天数必须为空或大于等于 0 的整数");
+                    return;
+                }
+
+                pollPostData = new PollPostData
+                {
+                    IsSingleBoxMode = false,
+                    Options = validOptions,
+                    MaxChoices = PollMaxChoices,
+                    Expiration = PollExpiration,
+                    VisibilityPoll = PollVisibility,
+                    Overt = PollOvert,
+                    Page = _pollPage,
+                    DeleteAttachOp = "0",
+                    UploadAlbum = _pollUploadAlbum,
+                    NewAlbum = _pollNewAlbum,
+                    UnusedAttachmentIds = _unusedAttachmentIds.ToList()
+                };
+            }
+            else if (IsRewardPost)
+            {
+                if (!int.TryParse(RewardPrice, out var rewardPrice) ||
+                    rewardPrice < _minimumRewardPrice || rewardPrice < 10 || rewardPrice > 32767)
+                {
+                    RewardPriceValidationMessage = rewardPrice < _minimumRewardPrice
+                        ? "不能降低悬赏积分"
+                        : "悬赏价格必须为 10 到 32767 之间的整数";
+                    await ShowErrorAlert("悬赏设置", RewardPriceValidationMessage);
+                    return;
+                }
+            }
+            else if (IsDebatePost)
+            {
+                if (string.IsNullOrWhiteSpace(AffirmPoint))
+                {
+                    await ShowErrorAlert("辩论设置", "请输入正方观点");
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(NegaPoint))
+                {
+                    await ShowErrorAlert("辩论设置", "请输入反方观点");
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(Umpire) &&
+                    (!IsUmpireValid || !string.Equals(Umpire.Trim(), _checkedUmpire, StringComparison.Ordinal)))
+                {
+                    await ShowErrorAlert("辩论设置", "请重新检查裁判用户名");
+                    return;
+                }
+            }
+
             Debug.WriteLine($"📝 提交编辑请求");
 
             var attachmentMetadataList = BuildAttachmentMetadataList();
@@ -1259,52 +2055,72 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
                 Ordertype,
                 Allownoticeauthor,
                 Usesig,
-                SelectedTypeId  // ✅ typeid 参数
+                SelectedTypeId,
+                pollPostData,
+                IsRewardPost,
+                RewardPrice,
+                IsDebatePost,
+                AffirmPoint,
+                NegaPoint,
+                $"{DebateEndDate:yyyy-MM-dd} {DebateEndTime:hh\\:mm}",
+                Umpire
             );
 
             if (result.IsSuccess)
             {
                 Debug.WriteLine($"✅ 帖子编辑成功");
-                await ShowSuccessAlert("更新成功", "帖子已更新");
-
-                try
-                {
-                    await Shell.Current.GoToAsync("..");
-                    Debug.WriteLine($"✅ 返回上一页");
-
-                    /*
-                                         await Task.Delay(1000);
-
-                                        if (Shell.Current.Navigation?.NavigationStack.Count > 0)
-                                        {
-                                            var lastPage = Shell.Current.Navigation.NavigationStack.LastOrDefault();
-                                            if (lastPage is ThreadContentPage tcPage)
-                                            {
-                                                if (tcPage.BindingContext is ThreadContentViewModel tvm)
-                                                {
-                                                    Debug.WriteLine($"🔄 调用刷新");
-                                                    await tvm.LoadThreadContentAsync();
-                                                    Debug.WriteLine($"✅ 刷新完成");
-                                                }
-                                            }
-                                        }
-                     */
-                }
-                catch (Exception navEx)
-                {
-                    Debug.WriteLine($"❌ 导航和刷新错误: {navEx.Message}");
-                }
+                await ShowSuccessAlert("更新成功", string.IsNullOrWhiteSpace(result.Message) ? "帖子已更新" : result.Message);
+                await NavigateAfterSubmitAsync(result);
             }
             else
             {
                 Debug.WriteLine($"❌ 帖子编辑失败");
-                await ShowErrorAlert("编辑失败", result.Message);
+                await ShowErrorAlert("编辑失败", string.IsNullOrWhiteSpace(result.Message) ? "楼主发帖编辑失败" : result.Message);
+                await GoBackAsync();
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 提交编辑错误: {ex.Message}\n{ex.StackTrace}");
             await ShowErrorAlert("提交错误", ex.Message);
+            await GoBackAsync();
+        }
+    }
+
+    private async Task NavigateAfterSubmitAsync(ApiResultModel result)
+    {
+        var previousThreadPage = GetPreviousThreadContentPage();
+
+        if (string.IsNullOrWhiteSpace(result.ThreadId))
+        {
+            await GoBackAsync();
+            if (previousThreadPage != null)
+                await previousThreadPage.RefreshAuthorContentAsync(ThreadId);
+            return;
+        }
+
+        await GoBackAsync();
+        if (previousThreadPage != null)
+            await previousThreadPage.RefreshAuthorContentAsync(result.ThreadId);
+    }
+
+    private ThreadContentPage? GetPreviousThreadContentPage()
+    {
+        var navStack = Shell.Current?.Navigation.NavigationStack;
+        return navStack != null && navStack.Count >= 2
+            ? navStack[^2] as ThreadContentPage
+            : null;
+    }
+
+    private async Task GoBackAsync()
+    {
+        try
+        {
+            await Shell.Current.GoToAsync("..");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 返回上一页失败: {ex.Message}");
         }
     }
 
@@ -1356,20 +2172,20 @@ public class EditOPReplyViewModel : INotifyPropertyChanged
     {
         var result = await Application.Current!.MainPage!.DisplayAlert(
             "取消确认",
-            "确定要取消编辑吗？",
-            "取消", "继续编辑");
+            "确定要取消编辑吗？本次已上传的文件将被删除，本次编辑之前就已经存在的文件不会被删除。",
+            "取消编辑", "继续编辑");
 
         if (result)
         {
             foreach (var file in UploadedImages.ToList())
             {
-                if (!string.IsNullOrEmpty(file.AttachmentId))
+                if (!file.IsExistingAttachment && !string.IsNullOrEmpty(file.AttachmentId))
                     await DeleteAttachmentFromServerAsync(file.AttachmentId);
             }
 
             foreach (var file in UploadedAttachments.ToList())
             {
-                if (!string.IsNullOrEmpty(file.AttachmentId))
+                if (!file.IsExistingAttachment && !string.IsNullOrEmpty(file.AttachmentId))
                     await DeleteAttachmentFromServerAsync(file.AttachmentId);
             }
 

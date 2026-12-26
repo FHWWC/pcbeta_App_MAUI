@@ -1,7 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Maui.Views;
+using CommunityToolkit.Maui.Extensions;
 using PCBetaMAUI.Models;
 using PCBetaMAUI.Services;
+using PCBetaMAUI.Views;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using static PCBetaMAUI.Services.ApiService;
@@ -19,10 +22,16 @@ public partial class ThreadContentViewModel : ObservableObject
     private readonly ApiService _apiService;
     private readonly INavigationService _navigationService;
     private readonly IAlertService _alertService;  //  新增：弹窗服务
+    private readonly UserBlockService _userBlockService = UserBlockService.Instance;
+    private readonly UserViewHistoryService _userViewHistoryService = UserViewHistoryService.Instance;
     private string? _currentThreadId;
     private string? _currentForumId;
     private string? _boardName;
+    private string _threadOwnerUserId = string.Empty;
+    private bool _threadContentLoadedSuccessfully;
     private int _currentPage = 1;
+    private int? _selectedStandFilter;
+    private bool _hasStandFilter;
     private RatingFormData? _currentRatingFormData = null;  //  新增：当前评分表单数据（存储 formhash）
 
     [ObservableProperty]
@@ -35,16 +44,39 @@ public partial class ThreadContentViewModel : ObservableObject
     private string author = string.Empty;
 
     [ObservableProperty]
+    private string userLevel = string.Empty;
+
+    [ObservableProperty]
+    private bool isAuthorOnline;
+
+    private ImageSource? _authorAvatarSource;
+
+    public ImageSource? AuthorAvatarSource
+    {
+        get => _authorAvatarSource;
+        private set => SetProperty(ref _authorAvatarSource, value);
+    }
+
+    [ObservableProperty]
     private string content = string.Empty;
 
     [ObservableProperty]
-    private string postTime = string.Empty;
+    private DateTime postTime = DateTime.MinValue;
 
     [ObservableProperty]
     private string otherIfm = string.Empty;
 
     [ObservableProperty]
     private string replyRewardText = string.Empty;
+
+    [ObservableProperty]
+    private bool hasReward;
+
+    [ObservableProperty]
+    private string rewardAmount = string.Empty;
+
+    [ObservableProperty]
+    private bool isRewardResolved;
 
     [ObservableProperty]
     private string threadID = string.Empty;
@@ -62,6 +94,37 @@ public partial class ThreadContentViewModel : ObservableObject
     private bool hasContent = false;
 
     [ObservableProperty]
+    private bool isAuthorBlocked;
+
+    public bool CanBlockAuthor => !IsAuthorBlocked &&
+        !string.IsNullOrWhiteSpace(ThreadAuthorInfo?.UserId) &&
+        !string.Equals(ThreadAuthorInfo.UserId, UserCredentialsService.Instance.UserId, StringComparison.Ordinal);
+
+    public bool CanReportAuthor => CanBlockAuthor;
+
+    [RelayCommand]
+    private static async Task OpenUserProfileAsync(string? userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            Debug.WriteLine("无法打开用户资料：头像对应的用户 ID 为空");
+            return;
+        }
+
+        var targetUserId = userId.Trim();
+        var currentUserId = UserCredentialsService.Instance.UserId?.Trim();
+
+        if (!string.IsNullOrWhiteSpace(currentUserId) &&
+            string.Equals(targetUserId, currentUserId, StringComparison.Ordinal))
+        {
+            await Shell.Current.GoToAsync("myprofile");
+            return;
+        }
+
+        await Shell.Current.GoToAsync($"userprofile?userid={Uri.EscapeDataString(targetUserId)}");
+    }
+
+    [ObservableProperty]
     private bool canGoToPreviousPage = false;
 
     [ObservableProperty]
@@ -73,8 +136,78 @@ public partial class ThreadContentViewModel : ObservableObject
     [ObservableProperty]
     private int totalPage = 1;
 
+    private string _selectedStandFilterLabel = "全部";
+    public string SelectedStandFilterLabel
+    {
+        get => _selectedStandFilterLabel;
+        private set => SetProperty(ref _selectedStandFilterLabel, value);
+    }
+
+    public bool HasStandFilter
+    {
+        get => _hasStandFilter;
+        private set => SetProperty(ref _hasStandFilter, value);
+    }
+
+    public int? SelectedStandFilter
+    {
+        get => _selectedStandFilter;
+        private set => SetProperty(ref _selectedStandFilter, value);
+    }
+
     [ObservableProperty]
     private List<ContentElement> contentElements = new();
+
+    public string GetSelectableContentText()
+    {
+        if (ContentElements.Count == 0)
+            return Content ?? string.Empty;
+
+        var parts = new List<string>();
+        AppendSelectableText(ContentElements, parts);
+        return string.Concat(parts).Trim();
+    }
+
+    private static void AppendSelectableText(IEnumerable<ContentElement>? elements, List<string> parts)
+    {
+        if (elements == null)
+            return;
+
+        foreach (var element in elements)
+        {
+            switch (element.Type)
+            {
+                case ContentElementType.Text:
+                case ContentElementType.Bold:
+                case ContentElementType.Italic:
+                case ContentElementType.Code:
+                case ContentElementType.Quote:
+                    if (!string.IsNullOrEmpty(element.Text))
+                        parts.Add(element.Text);
+                    break;
+                case ContentElementType.Link:
+                    if (!string.IsNullOrEmpty(element.Title ?? element.Text))
+                        parts.Add(element.Title ?? element.Text!);
+                    break;
+                case ContentElementType.Attachment:
+                    if (!string.IsNullOrEmpty(element.FileName))
+                        parts.Add(element.FileName);
+                    break;
+                case ContentElementType.Table:
+                case ContentElementType.TableRow:
+                case ContentElementType.TableCell:
+                    AppendSelectableText(element.Children, parts);
+                    parts.Add("\n");
+                    break;
+                case ContentElementType.LineBreak:
+                    parts.Add("\n");
+                    break;
+                case ContentElementType.Separator:
+                    parts.Add("\n---\n");
+                    break;
+            }
+        }
+    }
 
     [ObservableProperty]
     private string currentThreadUrl = string.Empty;  //  新增：当前帖子URL（用于下载Referer）
@@ -93,6 +226,15 @@ public partial class ThreadContentViewModel : ObservableObject
 
     [ObservableProperty]
     private bool isSubmittingPoll;
+
+    [ObservableProperty]
+    private DebateInfo? debate;
+
+    [ObservableProperty]
+    private bool hasDebate;
+
+    [ObservableProperty]
+    private bool isSubmittingDebateVote;
 
     [ObservableProperty]
     private ObservableCollection<CommentInfo> comments = new();  //  新增：评论列表
@@ -123,6 +265,9 @@ public partial class ThreadContentViewModel : ObservableObject
 
     [ObservableProperty]
     private bool canEditOp = false;  //  ✅ 新增：是否可以编辑楼主发帖
+
+    [ObservableProperty]
+    private bool canReplyThread = false;
 
     [ObservableProperty]
     private bool ratingFormVisible = false;  //  新增：评分表单是否显示
@@ -182,7 +327,7 @@ public partial class ThreadContentViewModel : ObservableObject
 
     public string ForumId => _currentForumId ?? string.Empty;
 
-    public string RatingRangeDisplay => $"可评分范围：{MinScore} - {MaxScore}";
+    public string RatingRangeDisplay => $"可评分范围：{MinScore+1} - {MaxScore}";
 
     public ThreadContentViewModel()
     {
@@ -272,6 +417,8 @@ public partial class ThreadContentViewModel : ObservableObject
     /// </summary>
     public async Task InitializeAsync(string threadId, string threadTitle, string? forumId = null, string? boardName = null, int pageNum = 1)
     {
+        HasStandFilter = false;
+        _selectedStandFilter = null;
         _currentThreadId = threadId;
         _currentForumId = forumId;
         ThreadId = threadId;
@@ -281,13 +428,416 @@ public partial class ThreadContentViewModel : ObservableObject
         CurrentPage = pageNum;
 
         //  新增：构建当前页面的完整URL（用于下载Referer）
-        CurrentThreadUrl = $"https://bbs.pcbeta.com/forum.php?mod=viewthread&tid={threadId}";
-        if (pageNum > 1)
-            CurrentThreadUrl += $"&page={pageNum}";
+        CurrentThreadUrl = BuildThreadUrl(threadId, pageNum, _selectedStandFilter);
         Debug.WriteLine($"📄 当前页面URL: {CurrentThreadUrl}");
         Debug.WriteLine($"📄 Forum ID: {ForumId}");
 
+        // 非首页响应只包含回帖列表，首次进入非首页时先单独加载第 1 页的楼主正文。
+        if (pageNum > 1)
+        {
+            if (!await LoadAuthorContentAsync())
+                return;
+        }
+
+        _threadContentLoadedSuccessfully = false;
         await LoadThreadContentAsync();
+
+        if (_threadContentLoadedSuccessfully)
+            await SaveViewHistoryAsync();
+    }
+
+    private async Task SaveViewHistoryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_currentThreadId) ||
+            string.IsNullOrWhiteSpace(UserCredentialsService.Instance.UserId))
+            return;
+
+        try
+        {
+            await _userViewHistoryService.SaveAsync(
+                ThreadTitle,
+                Author,
+                _threadOwnerUserId,
+                CurrentThreadUrl.Split('&')[0],
+                _currentThreadId,
+                _boardName ?? _currentForumId ?? string.Empty,
+                PostTime);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 保存帖子浏览记录失败: {ex.Message}");
+        }
+    }
+
+    private static DateTime ParseThreadPostTime(string? postTime)
+    {
+        var value = (postTime ?? string.Empty)
+            .Replace("发表于", string.Empty, StringComparison.Ordinal)
+            .Trim();
+
+        return DateTime.TryParse(value, out var result)
+            ? result
+            : DateTime.Now;
+    }
+
+    [RelayCommand]
+    public async Task BlockUserAsync(string? userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            await _alertService.DisplayAlertAsync("无法屏蔽", "未获取到该用户UID。", "确定");
+            return;
+        }
+
+        if (IsCurrentUser(userId))
+            return;
+
+        var userName = Author;
+        if (userId != ThreadAuthorInfo?.UserId)
+        {
+            var reply = ReplyList.FirstOrDefault(x => x.UserId == userId);
+            userName = reply?.Username ?? userName;
+        }
+
+        var page = Application.Current?.MainPage;
+        if (page == null)
+            return;
+        var remark = await page.DisplayPromptAsync(
+            "屏蔽用户", $"确定屏蔽用户“{userName}”（UID: {userId}）吗？\n请输入备注（可选）：", "确认屏蔽", "取消", "备注");
+        if (remark == null)
+            return;
+
+        var result = await _userBlockService.AddAsync(userId, userName, CurrentThreadUrl, remark);
+        if (!result.Success)
+        {
+            await _alertService.DisplayAlertAsync("屏蔽失败", result.Error, "确定");
+            return;
+        }
+
+        await _alertService.DisplayAlertAsync("屏蔽成功", $"已屏蔽 {userName}（UID: {userId}）。", "确定");
+        await RefreshAsync();
+    }
+
+    [RelayCommand]
+    public async Task ReportReplyAsync(ReplyInfo? reply)
+    {
+        if (reply == null || string.IsNullOrWhiteSpace(reply.UserId) || IsCurrentUser(reply.UserId))
+            return;
+
+        await ShowReportPopupAsync(reply.Username, reply.UserId, GetPostId(reply), reply.FloorNumber);
+    }
+
+    [RelayCommand]
+    public async Task ReportAuthorAsync()
+    {
+        if (ThreadAuthorInfo == null || !CanReportAuthor)
+            return;
+
+        await ShowReportPopupAsync(Author, ThreadAuthorInfo.UserId, GetPostId(ThreadAuthorInfo), "楼主");
+    }
+
+    private async Task ShowReportPopupAsync(string userName, string userId, string postId, string floorNumber)
+    {
+        var page = Shell.Current?.CurrentPage;
+        if (page == null)
+            return;
+
+        var popup = new ReportPopup(userName, userId, postId, floorNumber,
+            reason => SubmitReportAsync(userName, userId, postId, reason));
+        await page.ShowPopupAsync(popup);
+    }
+
+    private async Task SubmitReportAsync(string userName, string userId, string postId, string reason)
+    {
+        try
+        {
+            var formHash = _currentRatingFormData?.FormHash;
+            if (string.IsNullOrWhiteSpace(formHash))
+                formHash = await _apiService.GetFormHashFromThreadAsync(CurrentThreadUrl + "&inajax=1");
+
+            if (string.IsNullOrWhiteSpace(formHash))
+            {
+                await _alertService.DisplayAlertAsync("举报失败", "未获取到 formhash。", "确定");
+                return;
+            }
+
+            var postIdValue = postId.StartsWith("post_", StringComparison.OrdinalIgnoreCase)
+                ? postId[5..]
+                : postId;
+            var values = new Dictionary<string, string>
+            {
+                ["report_select"] = "其他",
+                ["message"] = reason,
+                ["referer"] = CurrentThreadUrl,
+                ["reportsubmit"] = "true",
+                ["rtype"] = "post",
+                ["rid"] = postIdValue,
+                ["fid"] = ForumId,
+                ["url"] = string.Empty,
+                ["inajax"] = "1",
+                ["handlekey"] = $"miscreport{postIdValue}",
+                ["formhash"] = formHash
+            };
+
+            using var requestContent = new FormUrlEncodedContent(values);
+            var response = await HttpClientManager.Instance.PostAsync(
+                "https://bbs.pcbeta.com/misc.php?mod=report&inajax=1", requestContent);
+            var responseText = await response.Content.ReadAsStringAsync();
+            await _alertService.DisplayAlertAsync("举报结果", ParseReportResult(responseText), "确定");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"举报失败: {ex.Message}");
+            await _alertService.DisplayAlertAsync("举报失败", ex.Message, "确定");
+        }
+    }
+
+    private static string ParseReportResult(string response)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            response,
+            "errorhandle_[^\\(]+\\(\\s*['\"](?<message>.*?)['\"]\\s*,",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        return match.Success
+            ? System.Net.WebUtility.HtmlDecode(match.Groups["message"].Value).Trim()
+            : "举报请求已提交。";
+    }
+
+    private bool IsCurrentUser(string userId) =>
+        !string.IsNullOrWhiteSpace(UserCredentialsService.Instance.UserId) &&
+        string.Equals(UserCredentialsService.Instance.UserId.Trim(), userId.Trim(), StringComparison.Ordinal);
+
+    private static string GetPostId(ReplyInfo reply) =>
+        !string.IsNullOrWhiteSpace(reply.ReplyId) ? reply.ReplyId : reply.Id;
+
+    [RelayCommand]
+    public async Task OpenReplyActionsAsync(ReplyInfo? reply)
+    {
+        if (reply == null || string.IsNullOrWhiteSpace(reply.UserId))
+            return;
+
+        var actions = new List<string>();
+        if (!IsCurrentUser(reply.UserId))
+        {
+            actions.Add("屏蔽用户");
+            actions.Add("举报");
+        }
+
+        if (actions.Count == 0)
+            return;
+
+        var action = await _alertService.DisplayActionSheetAsync(
+            $"楼层 {reply.FloorNumber} 操作",
+            "取消",
+            actions.ToArray());
+
+        if (action == "屏蔽用户")
+            await BlockUserAsync(reply.UserId);
+        else if (action == "举报")
+            await ReportReplyAsync(reply);
+    }
+
+    public bool IsUserBlocked(string? userId, ISet<string> blockedIds) =>
+        !string.IsNullOrWhiteSpace(userId) && blockedIds.Contains(userId);
+
+    private static List<CommentInfo> FilterCommentsForDisplay(
+        IEnumerable<CommentInfo>? comments,
+        ISet<string> blockedIds)
+    {
+        if (comments == null)
+            return new List<CommentInfo>();
+
+        return comments.Select(comment => IsBlockedComment(comment, blockedIds)
+            ? new CommentInfo
+            {
+                CommentId = comment.CommentId,
+                Username = "该用户已被你屏蔽",
+                UserId = string.Empty,
+                CommentText = string.Empty,
+                Timestamp = string.Empty
+            }
+            : comment).ToList();
+    }
+
+    private static bool IsBlockedComment(CommentInfo comment, ISet<string> blockedIds) =>
+        !string.IsNullOrWhiteSpace(comment.UserId) && blockedIds.Contains(comment.UserId);
+
+    private static RatingSummary? FilterRatingSummary(
+        RatingSummary? ratingSummary,
+        ISet<string> blockedIds)
+    {
+        if (ratingSummary == null)
+            return null;
+
+        var originalDetails = ratingSummary.RatingDetails ?? new List<RatingInfo>();
+        var visibleDetails = originalDetails
+            .Where(rating => !string.IsNullOrWhiteSpace(rating.UserId) && !blockedIds.Contains(rating.UserId)
+                || string.IsNullOrWhiteSpace(rating.UserId))
+            .ToList();
+        var blockedDetailCount = originalDetails.Count - visibleDetails.Count;
+
+        return new RatingSummary
+        {
+            TotalRatingCount = Math.Max(0, ratingSummary.TotalRatingCount - blockedDetailCount),
+            ViewAllRatingsUrl = ratingSummary.ViewAllRatingsUrl,
+            SummaryText = ratingSummary.SummaryText,
+            RatingDetails = visibleDetails
+        };
+    }
+
+    private async Task EnrichRatingsAsync(Models.ThreadContent threadContent)
+    {
+        var ratingTasks = new List<Task<(RatingSummary? Summary, RatingSummary? Original)>>();
+
+        if (threadContent.RatingSummary != null && !string.IsNullOrWhiteSpace(threadContent.AuthorPostId))
+        {
+            ratingTasks.Add(LoadFullRatingsAsync(
+                threadContent.RatingSummary,
+                threadContent.AuthorPostId));
+        }
+
+        if (threadContent.ReplyList != null)
+        {
+            foreach (var reply in threadContent.ReplyList)
+            {
+                if (reply.RatingSummary == null || string.IsNullOrWhiteSpace(reply.ReplyId))
+                    continue;
+
+                ratingTasks.Add(LoadFullRatingsAsync(reply.RatingSummary, reply.ReplyId));
+            }
+        }
+
+        await Task.WhenAll(ratingTasks);
+
+        foreach (var task in ratingTasks)
+        {
+            var result = await task;
+            if (result.Summary == null)
+                continue;
+
+            if (ReferenceEquals(threadContent.RatingSummary, result.Original))
+            {
+                threadContent.RatingSummary = result.Summary;
+                continue;
+            }
+
+            var reply = threadContent.ReplyList?.FirstOrDefault(item =>
+                ReferenceEquals(item.RatingSummary, result.Original));
+            if (reply != null)
+                reply.RatingSummary = result.Summary;
+        }
+    }
+
+    private async Task<(RatingSummary? Summary, RatingSummary? Original)> LoadFullRatingsAsync(
+        RatingSummary original,
+        string postId)
+    {
+        var summary = await _apiService.GetAllRatingsAsync(
+            original.ViewAllRatingsUrl,
+            _currentThreadId ?? string.Empty,
+            postId);
+
+        if (summary == null)
+            return (null, original);
+
+        if (!string.IsNullOrWhiteSpace(summary.SummaryText))
+            original.SummaryText = summary.SummaryText;
+
+        if (summary.RatingDetails != null && original.RatingDetails != null)
+        {
+            var matchedOriginalRatings = new HashSet<RatingInfo>();
+
+            foreach (var rating in summary.RatingDetails)
+            {
+                if (string.IsNullOrWhiteSpace(rating.UserId))
+                    continue;
+
+                var originalRating = original.RatingDetails.FirstOrDefault(item =>
+                    !matchedOriginalRatings.Contains(item) &&
+                    string.Equals(item.UserId, rating.UserId, StringComparison.Ordinal) &&
+                    string.Equals(item.RatingContent, rating.RatingContent, StringComparison.Ordinal));
+
+                originalRating ??= original.RatingDetails.FirstOrDefault(item =>
+                    !matchedOriginalRatings.Contains(item) &&
+                    string.Equals(item.UserId, rating.UserId, StringComparison.Ordinal));
+
+                if (originalRating == null || string.IsNullOrWhiteSpace(rating.RatingTime))
+                    continue;
+
+                originalRating.RatingTime = rating.RatingTime;
+                matchedOriginalRatings.Add(originalRating);
+            }
+        }
+
+        return (original, original);
+    }
+
+    public async Task<bool> LoadAuthorContentAsync()
+    {
+        if (string.IsNullOrEmpty(_currentThreadId))
+            return true;
+
+        try
+        {
+            Debug.WriteLine($"🔄 单独刷新楼主内容: tid={_currentThreadId}");
+            var threadContent = await _apiService.GetThreadContentAsync(_currentThreadId, 1);
+            if (await HandleThreadAlertAsync(threadContent))
+                return false;
+
+            if (threadContent == null)
+                return true;
+
+            await EnrichRatingsAsync(threadContent);
+
+            ThreadTitle = threadContent.Title ?? ThreadTitle;
+            _currentForumId = threadContent.ForumId ?? _currentForumId;
+            _threadOwnerUserId = threadContent.AuthorId ?? string.Empty;
+            Author = threadContent.Author ?? "Unknown";
+            UserLevel = threadContent.UserLevel.Split(",")[0];
+            IsAuthorOnline = threadContent.IsAuthorOnline;
+            AuthorAvatarSource = await LoadAvatarSourceAsync(threadContent.AuthorAvatarUrl);
+            Content = string.IsNullOrEmpty(threadContent.PlainTextContent)
+                ? threadContent.RawHtmlContent
+                : threadContent.PlainTextContent;
+            PostTime = ParseThreadPostTime(threadContent.PostTime);
+            OtherIfm = threadContent.OtherIfm;
+            Replies = threadContent.Replies;
+            ThreadID = _currentThreadId;
+            ReplyRewardText = threadContent.ReplyRewardText;
+            HasReward = threadContent.HasReward;
+            RewardAmount = threadContent.RewardAmount;
+            IsRewardResolved = threadContent.IsRewardResolved;
+            EditStatus = threadContent.EditStatus;
+            ModerationInfo = threadContent.ModerationInfo;
+            Poll = threadContent.Poll;
+            HasPoll = Poll != null;
+            await LoadPollImagesAsync(Poll);
+            await PrepareDebateAvatarsAsync(threadContent.Debate);
+            Debate = threadContent.Debate;
+            HasDebate = Debate != null;
+            CanEditOp = threadContent.CanEditOp;
+            var authorBlockedIds = await _userBlockService.GetEnabledBlockedUserIdsAsync();
+            RatingSummaryData = FilterRatingSummary(threadContent.RatingSummary, authorBlockedIds);
+            if (RatingSummaryData?.RatingDetails != null)
+                await PrepareRatingAvatarsAsync(RatingSummaryData.RatingDetails);
+            HasRatings = RatingSummaryData != null &&
+                (RatingSummaryData.TotalRatingCount > 0 || RatingSummaryData.RatingDetails.Count > 0);
+            ContentElements = threadContent.ContentElements ?? new List<ContentElement>();
+                    if (IsAuthorBlocked)
+                    {
+                        ContentElements = new List<ContentElement>();
+                        Content = "楼主已被你屏蔽，帖子正文不加载，若要取消屏蔽，请在屏蔽管理页面进行操作。";
+                    }
+            HasContent = ContentElements.Count > 0;
+
+            Debug.WriteLine($"✅ 楼主内容刷新完成，富文本元素数: {ContentElements.Count}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 单独刷新楼主内容失败: {ex.Message}");
+            return true;
+        }
     }
 
     /// <summary>
@@ -298,7 +848,7 @@ public partial class ThreadContentViewModel : ObservableObject
     {
         if (string.IsNullOrEmpty(_currentThreadId))
         {
-            ErrorMessage = "没有选中线程";
+            ErrorMessage = "错误：没有帖子ID";
             return;
         }
 
@@ -307,35 +857,81 @@ public partial class ThreadContentViewModel : ObservableObject
 
         try
         {
-            var threadContent = await _apiService.GetThreadContentAsync(_currentThreadId, _currentPage);
+            var threadContent = await _apiService.GetThreadContentAsync(_currentThreadId, _currentPage, _selectedStandFilter);
+
+            if (ContainsStandFilter(_apiService.LastPageContent))
+            {
+                HasStandFilter = true;
+                if (_currentPage == 1 && TryGetSelectedStand(_apiService.LastPageContent, out var selectedStand))
+                {
+                    _selectedStandFilter = selectedStand;
+                    SelectedStandFilter = selectedStand;
+                    SelectedStandFilterLabel = selectedStand switch
+                    {
+                        1 => "正方",
+                        2 => "反方",
+                        0 => "中立",
+                        _ => "全部"
+                    };
+                }
+            }
+
+            if (await HandleThreadAlertAsync(threadContent))
+                return;
 
             if (threadContent != null)
             {
+                _threadContentLoadedSuccessfully = true;
                 ThreadTitle = threadContent.Title ?? ThreadTitle;
                 _currentForumId = threadContent.ForumId ?? _currentForumId;
+                if (!string.IsNullOrWhiteSpace(threadContent.AuthorId))
+                    _threadOwnerUserId = threadContent.AuthorId;
+                await EnrichRatingsAsync(threadContent);
                 //只有在第一页才设置楼主信息和帖子内容等等，后续页只更新回帖列表和分页信息
+                var blockedIds = await _userBlockService.GetEnabledBlockedUserIdsAsync();
                 if (_currentPage == 1)
                 {
                     Author = threadContent.Author ?? "Unknown";
+                    UserLevel = threadContent.UserLevel.Split(",")[0]; ;
+                    IsAuthorOnline = threadContent.IsAuthorOnline;
+                    AuthorAvatarSource = await LoadAvatarSourceAsync(threadContent.AuthorAvatarUrl);
+                    IsAuthorBlocked = IsUserBlocked(threadContent.AuthorId, blockedIds);
+                    OnPropertyChanged(nameof(CanBlockAuthor));
+                    OnPropertyChanged(nameof(CanReportAuthor));
                     // 使用纯文本版本显示（可以后续改为使用富文本元素列表）
                     Content = string.IsNullOrEmpty(threadContent.PlainTextContent)
                         ? threadContent.RawHtmlContent
                         : threadContent.PlainTextContent;
+                    ContentElements = threadContent.ContentElements ?? new List<ContentElement>();
+                    if (IsAuthorBlocked)
+                    {
+                        ContentElements = new List<ContentElement>();
+                        Content = "楼主已被你屏蔽，帖子正文不加载，若要取消屏蔽，请在屏蔽管理页面进行操作。";
+                    }
+                    HasContent = ContentElements.Count > 0;
 
-                    PostTime = threadContent.PostTime;
+                    PostTime = ParseThreadPostTime(threadContent.PostTime);
                     OtherIfm = threadContent.OtherIfm;
                     Replies = threadContent.Replies;
                     ThreadID = _currentThreadId;
                     ReplyRewardText = threadContent.ReplyRewardText;
+                    HasReward = threadContent.HasReward;
+                    RewardAmount = threadContent.RewardAmount;
+                    IsRewardResolved = threadContent.IsRewardResolved;
 
                     //  新增：赋值编辑状态和审核信息
                     EditStatus = threadContent.EditStatus;
                     ModerationInfo = threadContent.ModerationInfo;
                     Poll = threadContent.Poll;
                     HasPoll = Poll != null;
+                    await LoadPollImagesAsync(Poll);
+                    await PrepareDebateAvatarsAsync(threadContent.Debate);
+                    Debate = threadContent.Debate;
+                    HasDebate = Debate != null;
 
                     //  ✅ 新增：赋值编辑楼主发帖的权限和URL
                     CanEditOp = threadContent.CanEditOp;
+                    CanReplyThread = threadContent.CanReplyThread;
                     Debug.WriteLine($" ViewModel 已设置 CanEditOp={CanEditOp}, EditOpUrl={threadContent.EditOpUrl?.Substring(0, Math.Min(50, threadContent.EditOpUrl?.Length ?? 0)) ?? "null"}");
                     if (!string.IsNullOrEmpty(EditStatus))
                     {
@@ -348,12 +944,15 @@ public partial class ThreadContentViewModel : ObservableObject
                     }
 
                     //  新增：处理楼主帖子的点评
-                    await PrepareCommentAvatarsAsync(threadContent.Comments);
+                    var visibleComments = IsAuthorBlocked
+                        ? null
+                        : FilterCommentsForDisplay(threadContent.Comments, blockedIds);
+                    await PrepareCommentAvatarsAsync(visibleComments);
                     Comments.Clear();
                     HasComments = false;
-                    if (threadContent.Comments != null && threadContent.Comments.Count > 0)
+                    if (visibleComments != null && visibleComments.Count > 0)
                     {
-                        foreach (var comment in threadContent.Comments)
+                        foreach (var comment in visibleComments)
                         {
                             Comments.Add(comment);
                         }
@@ -369,23 +968,26 @@ public partial class ThreadContentViewModel : ObservableObject
                             ? $"post_{threadContent.AuthorPostId}"
                             : "post_1",  //  使用提取的post ID，如果为空则回退到post_1
                         Username = Author,
-                        UserId = "author",
+                        UserId = threadContent.AuthorId,
+                        UserLevel = threadContent.UserLevel.Split(",")[0],
                         FloorNumber = "1楼",
                         PostTime = PostTime,
                         RatingUrl = threadContent.RatingUrl,
                         CanRate = !string.IsNullOrEmpty(threadContent.RatingUrl)
                     };
+                    OnPropertyChanged(nameof(CanBlockAuthor));
+                    OnPropertyChanged(nameof(CanReportAuthor));
                     // Ensure ReplyId is set (SubmitRatingAsync checks ReplyId). Keep it consistent with Id.
                     ThreadAuthorInfo.ReplyId = ThreadAuthorInfo.Id;
                     Debug.WriteLine($"✅ 为楼主创建 ReplyInfo: Id={ThreadAuthorInfo.Id}, Username={ThreadAuthorInfo.Username}, CanRate={ThreadAuthorInfo.CanRate}");
 
 
-                    //  新增：处理楼主帖子的评分
-                    if (threadContent.RatingSummary?.RatingDetails != null)
+                    // 处理楼主帖子的评分，移除当前用户已屏蔽的评分者
+                    RatingSummaryData = FilterRatingSummary(threadContent.RatingSummary, blockedIds);
+                    if (RatingSummaryData?.RatingDetails != null)
                     {
-                        await PrepareRatingAvatarsAsync(threadContent.RatingSummary.RatingDetails);
+                        await PrepareRatingAvatarsAsync(RatingSummaryData.RatingDetails);
                     }
-                    RatingSummaryData = threadContent.RatingSummary;
                     HasRatings = RatingSummaryData != null && (RatingSummaryData.TotalRatingCount > 0 || RatingSummaryData.RatingDetails.Count > 0);
                     if (HasRatings)
                     {
@@ -393,9 +995,25 @@ public partial class ThreadContentViewModel : ObservableObject
                     }
 
                 }
+                else
+                {
+                    Debate = null;
+                    HasDebate = false;
+                }
 
-                //  新增：处理回帖
-                await PrepareReplyAvatarsAsync(threadContent.ReplyList);
+                // 处理回帖中的点评和评分
+                if (threadContent.ReplyList != null)
+                {
+                    foreach (var reply in threadContent.ReplyList)
+                    {
+                        reply.IsBlocked = IsUserBlocked(reply.UserId, blockedIds);
+                        if (reply.Comments != null)
+                            reply.Comments = FilterCommentsForDisplay(reply.Comments, blockedIds);
+                        reply.RatingSummary = FilterRatingSummary(reply.RatingSummary, blockedIds);
+                    }
+                }
+
+                await PrepareReplyAvatarsAsync(threadContent.ReplyList?.Where(x => !x.IsBlocked));
                 ReplyList.Clear();
                 HasReplies = false;
                 if (threadContent.ReplyList != null && threadContent.ReplyList.Count > 0)
@@ -407,9 +1025,6 @@ public partial class ThreadContentViewModel : ObservableObject
                     HasReplies = true;
                     Debug.WriteLine($" ViewModel 已加载 {ReplyList.Count} 条回帖");
                 }
-
-                ContentElements = threadContent.ContentElements ?? new List<ContentElement>();
-                HasContent = ContentElements.Count > 0;
 
                 // 日志输出 - 用于调试
                 Debug.WriteLine($" 加载帖子内容成功");
@@ -448,6 +1063,123 @@ public partial class ThreadContentViewModel : ObservableObject
         }
     }
 
+    private async Task<bool> HandleThreadAlertAsync(Models.ThreadContent? threadContent)
+    {
+        string alertMessage;
+        if (string.Equals(threadContent?.Id, "ERROR", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(threadContent.Title))
+        {
+            alertMessage = threadContent.Title;
+        }
+        else if (!ApiService.TryExtractAlertMessage(_apiService.LastPageContent, out alertMessage))
+        {
+            return false;
+        }
+
+        Debug.WriteLine($"⚠️ 帖子页面返回提示信息: {alertMessage}");
+        await _alertService.DisplayAlertAsync("帖子提示", alertMessage, "确定");
+        await _navigationService.NavigateToAsyncClearStack("mainthread");
+        return true;
+    }
+
+    private static async Task LoadPollImagesAsync(PollInfo? poll)
+    {
+        if (poll?.Options == null)
+            return;
+
+        foreach (var option in poll.Options)
+        {
+            if (string.IsNullOrWhiteSpace(option.ImageUrl))
+                continue;
+
+            option.ImageSource = await ImageDataLoader.LoadAsync(option.ImageUrl);
+        }
+    }
+
+    public async Task LoadThreadPageAsync(int page)
+    {
+        if (page <= 0 || string.IsNullOrWhiteSpace(_currentThreadId))
+        {
+            return;
+        }
+
+        _currentPage = page;
+        CurrentPage = page;
+        CurrentThreadUrl = BuildThreadUrl(_currentThreadId, page, _selectedStandFilter);
+        await LoadThreadContentAsync();
+    }
+
+    [RelayCommand]
+    private async Task SelectStandFilterAsync(string? standValue)
+    {
+        int? stand = null;
+        if (!string.IsNullOrEmpty(standValue) &&
+            int.TryParse(standValue, out var parsedStand) && parsedStand is >= 0 and <= 2)
+        {
+            stand = parsedStand;
+        }
+
+        if (_selectedStandFilter == stand)
+            return;
+
+        _selectedStandFilter = stand;
+        SelectedStandFilter = stand;
+        SelectedStandFilterLabel = stand switch
+        {
+            1 => "正方",
+            2 => "反方",
+            0 => "中立",
+            _ => "全部"
+        };
+        _currentPage = 1;
+        CurrentPage = 1;
+        if (!string.IsNullOrWhiteSpace(_currentThreadId))
+        {
+            CurrentThreadUrl = BuildThreadUrl(_currentThreadId, 1, stand);
+            await LoadThreadContentAsync();
+        }
+    }
+
+    private static bool ContainsStandFilter(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return false;
+
+        var decodedHtml = System.Net.WebUtility.HtmlDecode(html);
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            decodedHtml,
+            @"<ul\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bttp\b)[^>]*>[\s\S]*?按立场筛选[\s\S]*?stand\s*=\s*[012]",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    private static bool TryGetSelectedStand(string? html, out int? stand)
+    {
+        stand = null;
+        if (string.IsNullOrWhiteSpace(html))
+            return false;
+
+        var decodedHtml = System.Net.WebUtility.HtmlDecode(html);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            decodedHtml,
+            @"<li\b[^>]*\bclass\s*=\s*['""][^'""]*\bxw1\b[^'""]*\ba\b[^'""]*['""][^>]*>\s*<a\b[^>]*\bstand\s*=\s*(?<stand>[012])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!match.Success)
+            return false;
+
+        stand = int.Parse(match.Groups["stand"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static string BuildThreadUrl(string threadId, int page, int? stand)
+    {
+        var url = $"https://bbs.pcbeta.com/forum.php?mod=viewthread&tid={threadId}";
+        if (page > 1)
+            url += $"&page={page}";
+        if (stand.HasValue)
+            url += $"&stand={stand.Value}";
+        return url;
+    }
+
     private static async Task PrepareCommentAvatarsAsync(IEnumerable<CommentInfo>? comments)
     {
         if (comments == null)
@@ -458,6 +1190,18 @@ public partial class ThreadContentViewModel : ObservableObject
         await Task.WhenAll(comments.Select(async comment =>
         {
             comment.AvatarSource = await LoadAvatarSourceAsync(comment.AvatarUrl);
+        }));
+    }
+
+    private static async Task PrepareDebateAvatarsAsync(DebateInfo? debate)
+    {
+        if (debate == null)
+            return;
+
+        var participants = debate.Affirmative.Participants.Concat(debate.Negative.Participants);
+        await Task.WhenAll(participants.Select(async participant =>
+        {
+            participant.AvatarSource = await LoadAvatarSourceAsync(participant.AvatarUrl);
         }));
     }
 
@@ -498,15 +1242,81 @@ public partial class ThreadContentViewModel : ObservableObject
 
         try
         {
-            var imageBytes = await HttpClientManager.Instance.GetByteArrayAsync(trimmedUrl);
-            return imageBytes.Length == 0
-                ? null
-                : ImageSource.FromStream(() => new MemoryStream(imageBytes, writable: false));
+            return await ImageDataLoader.LoadAsync(trimmedUrl);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Avatar loading failed: {trimmedUrl}, {ex.Message}");
             return null;
+        }
+    }
+
+    [RelayCommand]
+    public async Task SupportDebateReplyAsync(ReplyInfo? reply)
+    {
+        if (reply == null || !reply.HasDebateSupport || reply.IsSubmittingDebateSupport || reply.HasSupportedDebateReply)
+            return;
+
+        try
+        {
+            if (!await _apiService.IsLoggedInAsync())
+            {
+                await _navigationService.NavigateToAsync("login");
+                return;
+            }
+
+            reply.IsSubmittingDebateSupport = true;
+            var result = await _apiService.SupportDebateReplyAsync(_currentThreadId ?? string.Empty, reply.ReplyId);
+            if (result.IsSuccess)
+            {
+                reply.DebateSupportCount++;
+                reply.HasSupportedDebateReply = true;
+            }
+
+            await _alertService.DisplayAlertAsync(result.IsSuccess ? "支持成功" : "支持失败", result.Message, "确定");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 回帖辩论支持处理失败: {ex.Message}");
+            await _alertService.DisplayAlertAsync("支持失败", ex.Message, "确定");
+        }
+        finally
+        {
+            reply.IsSubmittingDebateSupport = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task SubmitDebateVoteAsync(int stand)
+    {
+        if (Debate == null || IsSubmittingDebateVote || stand is not (1 or 2))
+            return;
+
+        var side = stand == 1 ? Debate.Affirmative : Debate.Negative;
+        if (!side.CanVote)
+            return;
+
+        try
+        {
+            if (!await _apiService.IsLoggedInAsync())
+            {
+                await _navigationService.NavigateToAsync("login");
+                return;
+            }
+
+            IsSubmittingDebateVote = true;
+            var result = await _apiService.VoteDebateAsync(_currentThreadId ?? string.Empty, stand);
+            await RefreshAsync();
+            await _alertService.DisplayAlertAsync(result.IsSuccess ? "投票成功" : "投票结果", result.Message, "确定");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 辩论投票处理失败: {ex.Message}");
+            await _alertService.DisplayAlertAsync("投票失败", ex.Message, "确定");
+        }
+        finally
+        {
+            IsSubmittingDebateVote = false;
         }
     }
 
@@ -559,6 +1369,41 @@ public partial class ThreadContentViewModel : ObservableObject
     public async Task RefreshAsync()
     {
         await LoadThreadContentAsync();
+    }
+
+    [RelayCommand]
+    public Task OpenPageJumpAsync()
+    {
+        if (TotalPage <= 1)
+            return Task.CompletedTask;
+
+        var popup = new PageJumpPopup(
+            CurrentPage,
+            TotalPage,
+            async page =>
+            {
+                if (page != CurrentPage)
+                    await LoadThreadPageAsync(page);
+            });
+        this.ShowPopup(popup);
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    public Task OpenTextSelectionAsync()
+    {
+        var text = GetSelectableContentText();
+        if (string.IsNullOrWhiteSpace(text))
+            return Task.CompletedTask;
+
+        ShowPopup(new TextSelectionPopup(text));
+        return Task.CompletedTask;
+    }
+
+    private void ShowPopup(Popup popup)
+    {
+        if (Shell.Current?.CurrentPage is Page currentPage)
+            _ = currentPage.ShowPopupAsync(popup);
     }
 
     [RelayCommand]
@@ -720,6 +1565,7 @@ public partial class ThreadContentViewModel : ObservableObject
             // 设置选中的回帖
             SelectedReply = reply;
             IsSubmittingRating = true;
+            RatingFormVisible = false;
 
             // 获取评分表单数据（评分范围、剩余次数、formhash 等）
             var ratingFormData = await _apiService.GetRatingFormAsync(reply.RatingUrl);
@@ -748,6 +1594,9 @@ public partial class ThreadContentViewModel : ObservableObject
                 {
                     Debug.WriteLine($"✅ formhash: {ratingFormData.FormHash.Substring(0, Math.Min(20, ratingFormData.FormHash.Length))}...");
                 }
+
+                // 只有评分表单加载成功后才显示评分窗口
+                RatingFormVisible = true;
             }
             else
             {
@@ -755,9 +1604,6 @@ public partial class ThreadContentViewModel : ObservableObject
                 Debug.WriteLine($"❌ 评分表单数据加载失败");
                 SelectedReply = null;
             }
-
-            // 显示评分表单
-            RatingFormVisible = true;
         }
         catch (Exception ex)
         {
@@ -857,7 +1703,7 @@ public partial class ThreadContentViewModel : ObservableObject
                 Debug.WriteLine($"✅ 评分提交成功");
 
                 // 显示成功提示弹窗
-                await _alertService.DisplayAlertAsync("评分成功", $"您已成功给该回帖评分 {RatingScore} 分", "确定");
+                await _alertService.DisplayAlertAsync("评分成功", result.Message, "确定");
 
                 // 关闭评分表单
                 RatingFormVisible = false;

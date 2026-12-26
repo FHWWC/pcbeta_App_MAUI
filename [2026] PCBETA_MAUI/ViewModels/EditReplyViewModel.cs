@@ -32,6 +32,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
     private string _hash = string.Empty;
     private string _posttime = string.Empty;  // ✅ 新增：发帖时间戳
     private bool _isLoading = true;
+    private bool _isAttachmentExpanded;
 
     public ObservableCollection<UploadedFileInfo> UploadedImages { get; }
     public ObservableCollection<UploadedFileInfo> UploadedAttachments { get; }
@@ -48,6 +49,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
                 UpdateSubmitButtonState();
             }
         }
+
     }
 
     public string OriginalContent
@@ -80,10 +82,22 @@ public class EditReplyViewModel : INotifyPropertyChanged
         set => SetProperty(ref _threadInfo, value);
     }
 
+    public string PostId
+    {
+        get => _postId;
+        private set => SetProperty(ref _postId, value);
+    }
+
     public bool IsLoading
     {
         get => _isLoading;
         set => SetProperty(ref _isLoading, value);
+    }
+
+    public bool IsAttachmentExpanded
+    {
+        get => _isAttachmentExpanded;
+        set => SetProperty(ref _isAttachmentExpanded, value);
     }
 
     // 命令
@@ -133,9 +147,9 @@ public class EditReplyViewModel : INotifyPropertyChanged
     {
         _forumId = forumId;
         _threadId = threadId;
-        _postId = postId;
+        PostId = postId;
         ThreadTitle = threadTitle;
-        ThreadInfo = $"编辑回帖 #{postId}";
+        ThreadInfo = $"帖子ID #{threadId}";
 
         Debug.WriteLine($"✅ EditReplyViewModel 初始化: fid={_forumId}, tid={_threadId}, pid={_postId}");
     }
@@ -168,6 +182,14 @@ public class EditReplyViewModel : INotifyPropertyChanged
             {
                 Debug.WriteLine("❌ 无法获取编辑页面HTML");
                 await ShowErrorAlert("加载失败", "无法加载编辑页面");
+                return;
+            }
+
+            if (ApiService.TryExtractAlertMessage(pageHtml, out var alertMessage))
+            {
+                Debug.WriteLine($"⚠️ 编辑页面返回提示信息: {alertMessage}");
+                await ShowErrorAlert("编辑提示", alertMessage);
+                await GoBackAsync();
                 return;
             }
 
@@ -204,6 +226,18 @@ public class EditReplyViewModel : INotifyPropertyChanged
         }
     }
 
+    private async Task GoBackAsync()
+    {
+        try
+        {
+            await Shell.Current.GoToAsync("..");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 返回上一页失败: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// ✅ 新增：从编辑页面HTML中加载已有的附件
     /// 分别加载图片附件和普通附件，并绑定到UI
@@ -216,27 +250,37 @@ public class EditReplyViewModel : INotifyPropertyChanged
 
             // 使用 XmlParsingService 提取附件
             var xmlParsingService = new XmlParsingService();
-            var (existingImages, existingAttachments) = xmlParsingService.ExtractAttachmentsFromEditPageHtml(pageHtml);
+            var (existingImages, existingAttachments) = await xmlParsingService.ExtractAttachmentsFromEditPageHtmlAsync(pageHtml);
 
             // 清空现有集合
             UploadedImages.Clear();
             UploadedAttachments.Clear();
 
+            var isDarkMode = Application.Current?.RequestedTheme == AppTheme.Dark;
+
             // 添加已有的图片附件
             foreach (var image in existingImages)
             {
                 // 显式转换以避免命名空间冲突
-                UploadedImages.Add(new UploadedFileInfo
+                var fileInfo = new UploadedFileInfo
                 {
                     AttachmentId = image.AttachmentId,
+                    IsExistingAttachment = true,
                     FileName = image.FileName,
                     FileSize = image.FileSize,
                     Description = image.Description,
                     ReadPerm = image.ReadPerm,
                     Price = image.Price,
                     LocalPath = image.LocalPath,
-                    RemoteUrl = image.RemoteUrl
-                });
+                    RemoteUrl = string.IsNullOrWhiteSpace(image.RemoteUrl) ? image.LocalPath : image.RemoteUrl,
+                    StatusText = "已上传",
+                    StatusColor =isDarkMode ? Color.FromArgb("#7FA3FF") : Color.FromArgb("#4C6EF5")
+                };
+
+                var (thumbnailSource, fileSize) = await LoadThumbnailSourceWithFileSizeAsync(fileInfo.RemoteUrl);
+                fileInfo.ThumbnailSource = thumbnailSource;
+                fileInfo.FileSize = fileSize;
+                UploadedImages.Add(fileInfo);
                 Debug.WriteLine($"  ✅ 加载图片: {image.FileName} (ID={image.AttachmentId})");
             }
 
@@ -244,17 +288,24 @@ public class EditReplyViewModel : INotifyPropertyChanged
             foreach (var attachment in existingAttachments)
             {
                 // 显式转换以避免命名空间冲突
-                UploadedAttachments.Add(new UploadedFileInfo
+                var fileInfo = new UploadedFileInfo
                 {
                     AttachmentId = attachment.AttachmentId,
+                    IsExistingAttachment = true,
+                    FileTypeIconUrl = attachment.FileTypeIconUrl,
                     FileName = attachment.FileName,
                     FileSize = attachment.FileSize,
                     Description = attachment.Description,
                     ReadPerm = attachment.ReadPerm,
                     Price = attachment.Price,
                     LocalPath = attachment.LocalPath,
-                    RemoteUrl = attachment.RemoteUrl
-                });
+                    RemoteUrl = attachment.RemoteUrl,
+                    StatusText = "已上传",
+                    StatusColor =isDarkMode ? Color.FromArgb("#7FA3FF") : Color.FromArgb("#4C6EF5")
+                };
+
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.FileTypeIconUrl);
+                UploadedAttachments.Add(fileInfo);
                 Debug.WriteLine($"  ✅ 加载附件: {attachment.FileName} (ID={attachment.AttachmentId})");
             }
 
@@ -265,6 +316,29 @@ public class EditReplyViewModel : INotifyPropertyChanged
             Debug.WriteLine($"❌ 加载附件失败: {ex.Message}");
             // 不中断主流程，继续允许用户编辑
         }
+    }
+
+    private static async Task<ImageSource?> LoadThumbnailSourceAsync(string? imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await ImageDataLoader.LoadAsync(imageUrl);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 加载附件缩略图失败: {imageUrl}, {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Task<(ImageSource? imageSource, string fileSize)> LoadThumbnailSourceWithFileSizeAsync(string? imageUrl)
+    {
+        return ImageDataLoader.LoadWithFileSizeAsync(imageUrl);
     }
 
     /// <summary>
@@ -458,10 +532,14 @@ public class EditReplyViewModel : INotifyPropertyChanged
             // 上传文件
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: true, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                fileInfo.RemoteUrl = detail.ImageUrl ?? fileInfo.RemoteUrl;
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.RemoteUrl);
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -470,7 +548,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
             else
             {
                 UploadedImages.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "图片上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "图片上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -537,10 +615,13 @@ public class EditReplyViewModel : INotifyPropertyChanged
             // 上传文件
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: false, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.FileTypeIconUrl);
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -549,7 +630,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
             else
             {
                 UploadedAttachments.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "附件上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "附件上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -573,21 +654,26 @@ public class EditReplyViewModel : INotifyPropertyChanged
             Debug.WriteLine($"📝 上传文件");
             var uploadResult = await _apiService.UploadFileAsync(uploadUrl, filePath, uid, hash,isImage, _forumId);
 
-            if (uploadResult == null)
+            if (uploadResult?.IsSuccess != true || uploadResult.Detail == null)
             {
-                Debug.WriteLine($"❌ 文件上传失败");
-                return null;
+                Debug.WriteLine($"❌ 文件上传失败: {uploadResult?.ErrorMessage ?? "未返回上传结果"}");
+                return uploadResult ?? new UploadResult { IsSuccess = false, ErrorMessage = "未返回上传结果" };
             }
 
-            Debug.WriteLine($"✅ 文件上传成功，附件ID: {uploadResult.AttachmentId}");
+            var detail = uploadResult.Detail;
+            Debug.WriteLine($"✅ 文件上传成功，附件ID: {detail.AttachmentId}");
 
             // 绑定附件到帖子（仅对非图片有效）
-            if (!isImage && !string.IsNullOrEmpty(uploadResult.AttachmentId) && !string.IsNullOrEmpty(_forumId))
+            if (!string.IsNullOrEmpty(detail.AttachmentId) && !string.IsNullOrEmpty(_forumId))
             {
                 Debug.WriteLine($"📝 绑定附件到帖子");
-                var isBindSuccess = await _apiService.BindAttachmentAsync(uploadResult.AttachmentId, _forumId,isImage);
+                var iconUrl = await _apiService.BindAttachmentAndGetIconUrlAsync(detail.AttachmentId, _forumId, isImage);
+                if (isImage)
+                    detail.ImageUrl = iconUrl;
+                else
+                    detail.FileTypeIconUrl = iconUrl;
 
-                if (isBindSuccess)
+                if (!string.IsNullOrWhiteSpace(iconUrl))
                 {
                     Debug.WriteLine($"✅ 附件绑定成功");
                 }
@@ -602,7 +688,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 文件上传请求错误: {ex.Message}");
-            return null;
+            return new UploadResult { IsSuccess = false, ErrorMessage = ex.Message };
         }
     }
 
@@ -873,50 +959,46 @@ public class EditReplyViewModel : INotifyPropertyChanged
             if (result.IsSuccess)
             {
                 Debug.WriteLine($"✅ 回帖编辑成功");
-                await ShowSuccessAlert("更新成功", "回帖已更新");
-
-                // 返回上一页并刷新
-                try
-                {
-                    await Shell.Current.GoToAsync("..");
-                    Debug.WriteLine($"✅ 返回上一页");
-
-                    /*
-                                         // 等待页面初始化
-                                        await Task.Delay(1000);
-
-                                        // 尝试刷新ThreadContentPage
-                                        if (Shell.Current.Navigation?.NavigationStack.Count > 0)
-                                        {
-                                            var lastPage = Shell.Current.Navigation.NavigationStack.LastOrDefault();
-                                            if (lastPage is ThreadContentPage tcPage)
-                                            {
-                                                if (tcPage.BindingContext is ThreadContentViewModel tvm)
-                                                {
-                                                    Debug.WriteLine($"🔄 调用刷新");
-                                                    await tvm.LoadThreadContentAsync();
-                                                    Debug.WriteLine($"✅ 刷新完成");
-                                                }
-                                            }
-                                        }
-                     */
-                }
-                catch (Exception navEx)
-                {
-                    Debug.WriteLine($"❌ 导航和刷新错误: {navEx.Message}");
-                }
+                await ShowSuccessAlert("更新成功", string.IsNullOrWhiteSpace(result.Message) ? "回帖已更新" : result.Message);
+                await NavigateAfterSubmitAsync(result);
             }
             else
             {
                 Debug.WriteLine($"❌ 回帖编辑失败");
-                await ShowErrorAlert("编辑失败", result.Message);
+                await ShowErrorAlert("编辑失败", string.IsNullOrWhiteSpace(result.Message) ? "回帖编辑失败" : result.Message);
+                await GoBackAsync();
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 提交编辑错误: {ex.Message}\n{ex.StackTrace}");
             await ShowErrorAlert("提交错误", ex.Message);
+            await GoBackAsync();
         }
+    }
+
+    private async Task NavigateAfterSubmitAsync(ApiResultModel result)
+    {
+        var previousPage = GetPreviousThreadContentPage();
+        await GoBackAsync();
+
+        if (previousPage == null || string.IsNullOrWhiteSpace(_threadId))
+        {
+            return;
+        }
+
+        await previousPage.RefreshRepliesAsync(_threadId);
+    }
+
+    private ThreadContentPage? GetPreviousThreadContentPage()
+    {
+        var navigationStack = Shell.Current?.Navigation.NavigationStack;
+        if (navigationStack == null || navigationStack.Count < 2)
+        {
+            return null;
+        }
+
+        return navigationStack[^2] as ThreadContentPage;
     }
 
     /// <summary>
@@ -968,14 +1050,14 @@ public class EditReplyViewModel : INotifyPropertyChanged
     {
         var result = await Application.Current!.MainPage!.DisplayAlert(
             "取消确认",
-            "确定要取消编辑吗？",
-            "取消", "继续编辑");
+            "确定要取消编辑吗？本次已上传的文件将被删除，本次编辑之前就已经存在的文件不会被删除。",
+            "取消编辑", "继续编辑");
 
         if (result)
         {
             foreach (var file in UploadedImages.ToList())
             {
-                if (!string.IsNullOrEmpty(file.AttachmentId))
+                if (!file.IsExistingAttachment && !string.IsNullOrEmpty(file.AttachmentId))
                 {
                     await DeleteAttachmentFromServerAsync(file.AttachmentId);
                 }
@@ -983,7 +1065,7 @@ public class EditReplyViewModel : INotifyPropertyChanged
 
             foreach (var file in UploadedAttachments.ToList())
             {
-                if (!string.IsNullOrEmpty(file.AttachmentId))
+                if (!file.IsExistingAttachment && !string.IsNullOrEmpty(file.AttachmentId))
                 {
                     await DeleteAttachmentFromServerAsync(file.AttachmentId);
                 }

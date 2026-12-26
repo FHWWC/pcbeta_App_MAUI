@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui.Controls;
 using PCBetaMAUI.Models;
 using PCBetaMAUI.Services;
 using PCBetaMAUI.Views;
@@ -31,6 +32,7 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
     private string _threadTitle = string.Empty;
     private string _threadInfo = string.Empty;
     private bool _isSubmitting = false;  // ✅ 新增：提交状态标志
+    private bool _isAttachmentExpanded;
     private string _formhash = string.Empty;
     private string _uid = string.Empty;
     private string _hash = string.Empty;
@@ -95,6 +97,26 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
         set => SetProperty(ref _isCommentReply, value);
     }
 
+    private bool _hasStandSelector;
+    public bool HasStandSelector
+    {
+        get => _hasStandSelector;
+        set => SetProperty(ref _hasStandSelector, value);
+    }
+
+    private int _selectedStand;
+    public int SelectedStand
+    {
+        get => _selectedStand;
+        set
+        {
+            if (value is < 0 or > 2)
+                return;
+
+            SetProperty(ref _selectedStand, value);
+        }
+    }
+
     // ✅ 新增：显示评论ID的属性
     private string _replyToCommentId = string.Empty;
     public string ReplyToCommentId
@@ -108,6 +130,12 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
     {
         get => _isSubmitting;
         set => SetProperty(ref _isSubmitting, value);
+    }
+
+    public bool IsAttachmentExpanded
+    {
+        get => _isAttachmentExpanded;
+        set => SetProperty(ref _isAttachmentExpanded, value);
     }
 
     // 命令
@@ -200,7 +228,7 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             }
 
             // 与手动退出流程保持一致，清除失效的认证 Cookie 和访问校验状态。
-            HttpClientManager.ResetHttpClient();
+            await HttpClientManager.ResetHttpClientAsync();
             Debug.WriteLine("✅ 回帖后已重置共享 HttpClient，准备重新登录");
 
             var (loginSuccess, errorMessage) = await _apiService.LoginAsync(
@@ -221,6 +249,22 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 回帖后重认证异常: {ex.Message}");
+        }
+    }
+
+    private static async Task<ImageSource?> LoadThumbnailSourceAsync(string? imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl))
+            return null;
+
+        try
+        {
+            return await ImageDataLoader.LoadAsync(imageUrl);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"❌ 加载附件缩略图失败: {imageUrl}, {ex.Message}");
+            return null;
         }
     }
 
@@ -251,14 +295,14 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
         // ✅ 改进：根据是否有 repquote 参数来显示不同的信息
         if (!string.IsNullOrEmpty(_repquote))
         {
-            ThreadInfo = $"回复帖子 #{threadId}";
+            ThreadInfo = $"帖子ID #{threadId}";
             IsCommentReply = true;
             ReplyToCommentId = _repquote;
             Debug.WriteLine($"📝 初始化为评论回复模式: 回复评论 #{_repquote}, 作者={_author}, 时间={_postTime}");
         }
         else
         {
-            ThreadInfo = $"回复帖子 #{threadId}";
+            ThreadInfo = $"帖子ID #{threadId}";
             IsCommentReply = false;
             ReplyToCommentId = string.Empty;
             Debug.WriteLine($"📝 初始化为帖子回复模式: 回复帖子 #{threadId}");
@@ -278,6 +322,9 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
     {
         try
         {
+            HasStandSelector = false;
+            SelectedStand = 0;
+
             if (string.IsNullOrEmpty(forumId) || string.IsNullOrEmpty(threadId))
             {
                 Debug.WriteLine("⚠️ ForumId 或 ThreadId 为空，跳过回帖页面初始化");
@@ -303,6 +350,17 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (ApiService.TryExtractAlertMessage(pageHtml, out var alertMessage))
+            {
+                Debug.WriteLine($"⚠️ 回帖页面返回提示信息: {alertMessage}");
+                await ShowErrorAlert("回帖提示", alertMessage);
+                await Shell.Current.GoToAsync("..");
+                return;
+            }
+
+            HasStandSelector = HasStandSelectorInHtml(pageHtml);
+            Debug.WriteLine($"📋 回帖页面辩论观点选择器: {(HasStandSelector ? "已检测到，默认 stand=0" : "未检测到")}");
+
             _formhash = ExtractFormHashFromHtml(pageHtml);
             _uid = ExtractUidFromHtml(pageHtml);
             _hash = ExtractHashFromHtml(pageHtml);
@@ -314,6 +372,20 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
         {
             Debug.WriteLine($"❌ 回帖页面初始化失败: {ex.Message}");
         }
+    }
+
+    private static bool HasStandSelectorInHtml(string pageHtml)
+    {
+        var hasStandSelect = System.Text.RegularExpressions.Regex.IsMatch(
+            pageHtml,
+            @"<select\b(?=[^>]*\bname\s*=\s*['""]stand['""])(?=[^>]*\bid\s*=\s*['""]stand['""])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        var hasStandControl = System.Text.RegularExpressions.Regex.IsMatch(
+            pageHtml,
+            @"<a\b(?=[^>]*\bid\s*=\s*['""]stand_ctrl['""])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        return hasStandSelect || hasStandControl;
     }
 
     /// <summary>
@@ -365,10 +437,14 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             // 上传文件
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: true, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                fileInfo.RemoteUrl = detail.ImageUrl ?? fileInfo.RemoteUrl;
+                fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.RemoteUrl);
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -378,7 +454,7 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             {
                 // 上传失败，删除该项
                 UploadedImages.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "图片上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "图片上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -493,10 +569,21 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             // 上传文件
             var uploadResult = await UploadFileAsync(fileResult.FullPath, isImage: false, _uid, _hash);
 
-            if (uploadResult != null)
+            if (uploadResult?.IsSuccess == true && uploadResult.Detail != null)
             {
-                fileInfo.RemoteUrl = uploadResult.Url ?? "";
-                fileInfo.AttachmentId = uploadResult.AttachmentId ?? "";
+                var detail = uploadResult.Detail;
+                fileInfo.RemoteUrl = detail.Url ?? "";
+                fileInfo.AttachmentId = detail.AttachmentId ?? "";
+                fileInfo.FileTypeIconUrl = detail.FileTypeIconUrl ?? string.Empty;
+                // 保留：仅当服务器返回的 FileTypeIconUrl 可用时加载缩略图
+                if (!string.IsNullOrWhiteSpace(fileInfo.FileTypeIconUrl))
+                {
+                    fileInfo.ThumbnailSource = await LoadThumbnailSourceAsync(fileInfo.FileTypeIconUrl);
+                }
+                else
+                {
+                    fileInfo.ThumbnailSource = null;
+                }
                 fileInfo.IsUploading = false;
                 fileInfo.StatusText = "上传成功";
                 fileInfo.StatusColor = Colors.Green;
@@ -506,7 +593,7 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             {
                 // 上传失败，删除该项
                 UploadedAttachments.Remove(fileInfo);
-                await ShowErrorAlert("上传失败", "附件上传失败，请重试");
+                await ShowErrorAlert("上传失败", uploadResult?.ErrorMessage ?? "附件上传失败，请重试");
             }
         }
         catch (Exception ex)
@@ -536,21 +623,26 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
             Debug.WriteLine($"📝 步骤1: 上传文件");
             var uploadResult = await _apiService.UploadFileAsync(uploadUrl, filePath, uid, hash,isImage, _forumId);
 
-            if (uploadResult == null)
+            if (uploadResult?.IsSuccess != true || uploadResult.Detail == null)
             {
-                Debug.WriteLine($"❌ 文件上传失败");
-                return null;
+                Debug.WriteLine($"❌ 文件上传失败: {uploadResult?.ErrorMessage ?? "未返回上传结果"}");
+                return uploadResult ?? new UploadResult { IsSuccess = false, ErrorMessage = "未返回上传结果" };
             }
 
-            Debug.WriteLine($"✅ 文件上传成功，附件ID: {uploadResult.AttachmentId}");
+            var detail = uploadResult.Detail;
+            Debug.WriteLine($"✅ 文件上传成功，附件ID: {detail.AttachmentId}");
 
             // 步骤2：绑定附件到帖子（仅对非图片有效，图片自动绑定）
-            if (!isImage && !string.IsNullOrEmpty(uploadResult.AttachmentId) && !string.IsNullOrEmpty(_forumId))
+            if (!string.IsNullOrEmpty(detail.AttachmentId) && !string.IsNullOrEmpty(_forumId))
             {
                 Debug.WriteLine($"📝 步骤2: 绑定附件到帖子");
-                var isBindSuccess = await _apiService.BindAttachmentAsync(uploadResult.AttachmentId, _forumId,isImage);
+                var iconUrl = await _apiService.BindAttachmentAndGetIconUrlAsync(detail.AttachmentId, _forumId, isImage);
+                if (isImage)
+                    detail.ImageUrl = iconUrl;
+                else
+                    detail.FileTypeIconUrl = iconUrl;
 
-                if (isBindSuccess)
+                if (!string.IsNullOrWhiteSpace(iconUrl))
                 {
                     Debug.WriteLine($"✅ 附件绑定成功");
                 }
@@ -566,7 +658,7 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 文件上传请求错误: {ex.Message}");
-            return null;
+            return new UploadResult { IsSuccess = false, ErrorMessage = ex.Message };
         }
     }
 
@@ -1130,7 +1222,8 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
                         noticeAuthorMsg,
                         ReplyToCommentId,
                         "",  // ✅ 回退方案中没有 noticeauthor，传空字符串
-                        attachmentMetadataList);  // ✅ 新增：添加附件元数据
+                        attachmentMetadataList,
+                        HasStandSelector ? SelectedStand : null);  // ✅ 仅在表单包含立场选择器时提交
                 }
                 else
                 {
@@ -1161,7 +1254,8 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
                         noticeAuthorMsg,  // 使用提取的纯文本内容
                         ReplyToCommentId,
                         noticeAuthor,  // ✅ 关键：添加加密的用户名参数
-                        attachmentMetadataList);  // ✅ 新增：添加附件元数据
+                        attachmentMetadataList,
+                        HasStandSelector ? SelectedStand : null);  // ✅ 仅在表单包含立场选择器时提交
                 }
             }
             else
@@ -1170,47 +1264,61 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
 
                 // ✅ 新增：构建附件元数据列表
                 var attachmentMetadataList = BuildAttachmentMetadataList();
-                result = await _apiService.SubmitReplyLZAsync(_forumId, _threadId, _replyContent, _formhash, attachmentMetadataList);
+                result = await _apiService.SubmitReplyLZAsync(_forumId, _threadId, _replyContent, _formhash, attachmentMetadataList, HasStandSelector ? SelectedStand : null);
             }
 
             if (result.IsSuccess)
             {
                 Debug.WriteLine($"✅ 回帖提交成功");
-                await ShowSuccessAlert("发送成功", "回帖已发送");
+                await ShowSuccessAlert("发送成功", string.IsNullOrWhiteSpace(result.Message) ? "回帖已发送" : result.Message);
+                var previousPage = GetPreviousThreadContentPage();
+                await NavigateAfterSubmitAsync();
                 await ReauthenticateAfterReplyAsync();
-                Debug.WriteLine($"📝 即将返回上一页并刷新");
-
-                //CookieDiagnostics.TakeSnapshot("回帖提交后");
-                //CookieDiagnostics.PrintAllSnapshots();  // 打印诊断信息
-
-                // 使用 Shell 导航返回上一页
-                try
-                {
-                    // ✅ 改进：只返回上一页，让 ThreadContentPage.OnAppearing 自动处理刷新
-                    // 这避免了两次 LoadThreadContentAsync 调用导致的会话状态不一致问题
-                    await Shell.Current.GoToAsync("..");
-                    Debug.WriteLine($"✅ Shell GoToAsync('..')完成，ThreadContentPage.OnAppearing 将自动触发刷新");
-                }
-                catch (Exception navEx)
-                {
-                    Debug.WriteLine($"❌ 导航错误: {navEx.Message}\n{navEx.StackTrace}");
-                }
+                await LoadSubmittedPageAsync(previousPage, result);
             }
             else
             {
-                await ShowErrorAlert("发送失败", result.Message);
+                await ShowErrorAlert("发送失败", string.IsNullOrWhiteSpace(result.Message) ? "回帖提交失败" : result.Message);
+                await Shell.Current.GoToAsync("..");
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"❌ 提交回帖错误: {ex.Message}\n{ex.StackTrace}");
             await ShowErrorAlert("提交错误", ex.Message);
+            await Shell.Current.GoToAsync("..");
         }
         finally
         {
             IsSubmitting = false;  // ✅ 新增：重置提交状态
             Debug.WriteLine($"✅ IsSubmitting 已重置为 false");
         }
+    }
+
+    private ThreadContentPage? GetPreviousThreadContentPage()
+    {
+        var navigationStack = Shell.Current?.Navigation.NavigationStack;
+        if (navigationStack == null || navigationStack.Count < 2)
+        {
+            return null;
+        }
+
+        return navigationStack[^2] as ThreadContentPage;
+    }
+
+    private async Task NavigateAfterSubmitAsync()
+    {
+        await Shell.Current.GoToAsync("..");
+    }
+
+    private static async Task LoadSubmittedPageAsync(ThreadContentPage? previousPage, ApiResultModel result)
+    {
+        if (previousPage == null || result.Page <= 0 || string.IsNullOrWhiteSpace(result.ThreadId))
+        {
+            return;
+        }
+
+        await previousPage.LoadReplyPageAsync(result.ThreadId, result.Page);
     }
 
     /// <summary>
@@ -1267,8 +1375,8 @@ public class ReplyThreadViewModel : INotifyPropertyChanged
     {
         var result = await Application.Current!.MainPage!.DisplayAlert(
             "取消确认",
-            "确定要取消回帖吗？已上传的文件将被删除。",
-            "取消", "继续编辑");
+            "确定要取消回帖吗？本次已上传的文件将被删除。",
+            "取消回帖", "继续回帖");
 
         if (result)
         {
@@ -1426,6 +1534,7 @@ public class UploadedFileInfo : INotifyPropertyChanged
     private string _localPath = string.Empty;
     private string _remoteUrl = string.Empty;
     private string _attachmentId = string.Empty;
+    private string _fileTypeIconUrl = string.Empty;
     private bool _isUploading;
     private string _statusText = string.Empty;
     private Color _statusColor = Colors.Orange;
@@ -1433,6 +1542,9 @@ public class UploadedFileInfo : INotifyPropertyChanged
     private string _description = string.Empty;
     private string _readPerm = "";
     private string _price = "0";
+    private bool _isExistingAttachment;
+    private ImageSource? _thumbnailSource;
+    private bool _hasThumbnail;
     private PermissionOption? _selectedPermission;
 
     public string FileName
@@ -1463,6 +1575,37 @@ public class UploadedFileInfo : INotifyPropertyChanged
     {
         get => _attachmentId;
         set => SetProperty(ref _attachmentId, value);
+    }
+
+    public string FileTypeIconUrl
+    {
+        get => _fileTypeIconUrl;
+        set => SetProperty(ref _fileTypeIconUrl, value);
+    }
+
+    /// <summary>
+    /// 是否为进入编辑页面前已经存在的附件
+    /// </summary>
+    public bool IsExistingAttachment
+    {
+        get => _isExistingAttachment;
+        set => SetProperty(ref _isExistingAttachment, value);
+    }
+
+    public ImageSource? ThumbnailSource
+    {
+        get => _thumbnailSource;
+        set
+        {
+            SetProperty(ref _thumbnailSource, value);
+            HasThumbnail = value != null;
+        }
+    }
+
+    public bool HasThumbnail
+    {
+        get => _hasThumbnail;
+        private set => SetProperty(ref _hasThumbnail, value);
     }
 
     public bool IsUploading

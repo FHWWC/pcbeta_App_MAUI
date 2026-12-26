@@ -130,6 +130,8 @@ public partial class LoginViewModel : ObservableObject
 
             if (loginSuccess)
             {
+                    var userId = await _apiService.GetCurrentUserIdAsync();
+                    UserCredentialsService.Instance.SetUserInfo(Username, null, null, userId);
                 if (Shell.Current is AppShell appShell)
                 {
                     appShell.UserName.Text = Username;
@@ -139,22 +141,8 @@ public partial class LoginViewModel : ObservableObject
                     var avatarUrl = await _apiService.GetUserAvatarAsync();
                     if (!string.IsNullOrEmpty(avatarUrl))
                     {
-                        if(avatarUrl.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-                        {
-                            appShell.UserAvatar.Source = "defalut_avatar_big.png";
-                        }
-                        else
-                        {
-                            if(await _apiService.IsUserAvatarSVGAsync(avatarUrl))
-                            {
-                                appShell.UserAvatar.Source = "defalut_avatar_big.png";
-                            }
-                            else
-                            {
-                                var imageSource = await ImageDataLoader.LoadAsync(avatarUrl);
-                                appShell.UserAvatar.Source = imageSource ?? ImageSource.FromFile("defalut_avatar_big.png");
-                            }
-                        }
+                        var imageSource = await ImageDataLoader.LoadAsync(avatarUrl);
+                        appShell.UserAvatar.Source = imageSource ?? ImageSource.FromFile("defalut_avatar_big.png");
                     }
                 }
 

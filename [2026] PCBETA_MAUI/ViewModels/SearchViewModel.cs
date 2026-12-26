@@ -12,12 +12,22 @@ public partial class SearchViewModel : ObservableObject
 {
     private readonly ApiService _apiService;
     private readonly INavigationService _navigationService;
+    private readonly UserSearchHistoryService _searchHistoryService;
 
     [ObservableProperty]
     private string searchText = string.Empty;
 
     [ObservableProperty]
     private ObservableCollection<SearchThreadInfo> searchResults = new();
+
+    [ObservableProperty]
+    private ObservableCollection<UserSearchHistory> searchHistories = new();
+
+    [ObservableProperty]
+    private bool hasSearchHistories;
+
+    [ObservableProperty]
+    private bool isHistoryEditMode;
 
     [ObservableProperty]
     private SearchThreadInfo? selectedThread;
@@ -51,6 +61,7 @@ public partial class SearchViewModel : ObservableObject
     {
         _apiService = new ApiService();
         _navigationService = new NavigationService();
+        _searchHistoryService = UserSearchHistoryService.Instance;
 
         SelectedThread = null;
     }
@@ -67,12 +78,16 @@ public partial class SearchViewModel : ObservableObject
     public async Task InitializeAsync()
     {
         if (_initialized)
+        {
+            await LoadSearchHistoriesAsync();
             return;
+        }
 
         _initialized = true;
 
         try
         {
+            await LoadSearchHistoriesAsync();
             IsLoading = true;
             var html = await _apiService.GetSearchPageAsync(_formHash, IsLastPostChecked);
 
@@ -118,6 +133,10 @@ public partial class SearchViewModel : ObservableObject
 
         try
         {
+            SearchText = SearchText.Trim();
+            await _searchHistoryService.SaveAsync(SearchText);
+            await LoadSearchHistoriesAsync();
+
             IsLoading = true;
             CurrentPage = 1;
 
@@ -159,6 +178,73 @@ public partial class SearchViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    public async Task SelectSearchHistoryAsync(UserSearchHistory? history)
+    {
+        if (history == null || string.IsNullOrWhiteSpace(history.Keyword))
+            return;
+
+        SearchText = history.Keyword;
+        await SearchAsync();
+    }
+
+    [RelayCommand]
+    public Task ClearSearchHistoriesAsync()
+    {
+        IsHistoryEditMode = !IsHistoryEditMode;
+        return Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    public async Task DeleteAllSearchHistoriesAsync()
+    {
+        try
+        {
+            await _searchHistoryService.ClearCurrentUserAsync();
+            SearchHistories.Clear();
+            HasSearchHistories = false;
+            IsHistoryEditMode = false;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Delete all search histories error: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task DeleteSearchHistoryAsync(UserSearchHistory? history)
+    {
+        if (history == null)
+            return;
+
+        try
+        {
+            await _searchHistoryService.DeleteAsync(history.Id);
+            SearchHistories.Remove(history);
+            HasSearchHistories = SearchHistories.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Delete search history error: {ex.Message}");
+        }
+    }
+
+    private async Task LoadSearchHistoriesAsync()
+    {
+        try
+        {
+            var histories = await _searchHistoryService.GetCurrentUserAsync();
+            SearchHistories.Clear();
+            foreach (var history in histories)
+                SearchHistories.Add(history);
+            HasSearchHistories = SearchHistories.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Load search histories error: {ex.Message}");
         }
     }
 

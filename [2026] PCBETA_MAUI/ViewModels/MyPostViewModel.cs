@@ -80,6 +80,8 @@ public partial class MyPostViewModel : ObservableObject
             ErrorText = string.Empty;
             IsLoading = true;
             var list = await _apiService.GetMyPostsAsync(page, _currentFilter, IsReplyMode ? "reply" : "thread");
+            var hasPreviousPage = _apiService.LastPageHasPrevious;
+            var hasNextPage = _apiService.LastPageHasNext;
 
             Threads.Clear();
             foreach (var t in list)
@@ -89,8 +91,8 @@ public partial class MyPostViewModel : ObservableObject
             var error = list.FirstOrDefault(x => x.Id == "ERROR");
             if (error != null)
             {
-                CanGoPrevious = false;
-                CanGoNext = false;
+                CanGoPrevious = hasPreviousPage;
+                CanGoNext = hasNextPage;
                 PageDisplay= "";
                 ErrorText = error.Title;
                 return;
@@ -100,16 +102,15 @@ public partial class MyPostViewModel : ObservableObject
             if (list == null || list.Count == 0)
             {
                 Threads.Clear();
-                CanGoPrevious = _currentPage > 1;
-                CanGoNext = false;
+                CanGoPrevious = hasPreviousPage;
+                CanGoNext = hasNextPage;
                 PageDisplay = "";
                 ErrorText = "还没有相关的内容";
                 return;
             }
 
-            CanGoPrevious = _currentPage > 1;
-            // next page: check if HTML contained 下一页 marker saved by ApiService
-            CanGoNext = _apiService.LastPageContent?.Contains("下一页") == true;
+            CanGoPrevious = hasPreviousPage;
+            CanGoNext = hasNextPage;
             PageDisplay = $"第 {_currentPage} 页";
         }
         catch (Exception ex)

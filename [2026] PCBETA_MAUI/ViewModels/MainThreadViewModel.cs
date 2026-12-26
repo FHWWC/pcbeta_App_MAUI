@@ -15,6 +15,7 @@ public partial class MainThreadViewModel : ObservableObject
 {
     private readonly ApiService _apiService;
     private readonly INavigationService _navigationService;
+    private bool _androidInitialRefreshScheduled;
     public static MainThreadViewModel mainThreadViewModel;
     public string currentformHash = "";
 
@@ -47,6 +48,17 @@ public partial class MainThreadViewModel : ObservableObject
         try
         {
             await LoadForumsAsync();
+
+#if ANDROID
+            if (!_androidInitialRefreshScheduled)
+            {
+                _androidInitialRefreshScheduled = true;
+
+                // 等待首屏布局完成后，再执行一次刷新，避免 Android 首次测量图片尺寸不完整。
+                await Task.Delay(1000);
+                await LoadForumsAsync();
+            }
+#endif
         }
         catch (Exception ex)
         {
@@ -111,6 +123,23 @@ public partial class MainThreadViewModel : ObservableObject
             return;
         }
 
+        var isAbsoluteHttpUrl = Uri.TryCreate(logoUrl, UriKind.Absolute, out var absoluteUri) &&
+                                (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps);
+
+        if (isAbsoluteHttpUrl)
+        {
+            // 已经是绝对 URL，不再重复拼接论坛基地址。
+        }
+        else if (logoUrl.StartsWith("//", StringComparison.Ordinal))
+        {
+            logoUrl = "https:" + logoUrl;
+        }
+        else if (logoUrl.StartsWith("/", StringComparison.Ordinal) ||
+                 logoUrl.Contains("/", StringComparison.Ordinal))
+        {
+            logoUrl = ApiService.BaseUrl.TrimEnd('/') + "/" + logoUrl.TrimStart('/');
+        }
+
         if (!Uri.TryCreate(logoUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
@@ -120,11 +149,10 @@ public partial class MainThreadViewModel : ObservableObject
 
         try
         {
-            var imageBytes = await HttpClientManager.Instance.GetByteArrayAsync(logoUrl);
-            if (imageBytes.Length > 0)
+            var imageSource = await ForumLogoCache.LoadAsync(logoUrl);
+            if (imageSource != null)
             {
-                forum.LogoSource = ImageSource.FromStream(() =>
-                    new MemoryStream(imageBytes, writable: false));
+                forum.LogoSource = imageSource;
             }
         }
         catch (Exception ex)
@@ -146,7 +174,8 @@ public partial class MainThreadViewModel : ObservableObject
             {
                 currentformHash = formHash;
                 // Store user info in global service
-                UserCredentialsService.Instance.SetUserInfo(username, logoutUrl, formHash);
+                var userId = await _apiService.GetCurrentUserIdAsync();
+                UserCredentialsService.Instance.SetUserInfo(username, logoutUrl, formHash, userId);
 
                 // Update AppShell with username and logout URL
                 MainThread.BeginInvokeOnMainThread(() =>
@@ -159,11 +188,6 @@ public partial class MainThreadViewModel : ObservableObject
                             Debug.WriteLine($"Updated username: {username}");
                         }
 
-                        if (!string.IsNullOrEmpty(logoutUrl))
-                        {
-                            appShell.LogoutUrl = logoutUrl;
-                            Debug.WriteLine($"Updated logout URL: {logoutUrl}");
-                        }
                     }
                 });
             }
